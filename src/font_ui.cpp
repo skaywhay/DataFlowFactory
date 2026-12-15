@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string>
 #include <vector>
 #include "theme.hpp"
 
@@ -23,16 +25,45 @@ std::vector<int> buildCodepoints() {
     return cps;
 }
 
-const char* pickExisting(const char* const* paths, size_t count) {
-    for (size_t i = 0; i < count; ++i) {
-        if (FileExists(paths[i])) return paths[i];
+std::string normalizeDir(std::string dir) {
+    for (char& c : dir) {
+        if (c == '\\') c = '/';
     }
-    return nullptr;
+    if (!dir.empty() && dir.back() != '/') {
+        dir.push_back('/');
+    }
+    return dir;
 }
 
-Font loadExactFont(const char* path, int pxSize, const std::vector<int>& cps) {
-    if (!path) return GetFontDefault();
-    Font f = LoadFontEx(path, pxSize, const_cast<int*>(cps.data()), static_cast<int>(cps.size()));
+std::vector<std::string> buildFontDirs() {
+    std::vector<std::string> dirs;
+    if (const char* appDir = GetApplicationDirectory(); appDir && appDir[0] != '\0') {
+        dirs.push_back(normalizeDir(appDir) + "fonts/");
+    }
+    if (const char* winDir = std::getenv("WINDIR"); winDir && winDir[0] != '\0') {
+        dirs.push_back(normalizeDir(winDir) + "Fonts/");
+    }
+    if (const char* localApp = std::getenv("LOCALAPPDATA"); localApp && localApp[0] != '\0') {
+        dirs.push_back(normalizeDir(localApp) + "Microsoft/Windows/Fonts/");
+    }
+    dirs.push_back("C:/Windows/Fonts/");
+    return dirs;
+}
+
+std::string pickExisting(const std::vector<std::string>& dirs,
+                         const char* const* fileNames, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        for (const std::string& dir : dirs) {
+            std::string full = dir + fileNames[i];
+            if (FileExists(full.c_str())) return full;
+        }
+    }
+    return {};
+}
+
+Font loadExactFont(const std::string& path, int pxSize, const std::vector<int>& cps) {
+    if (path.empty()) return GetFontDefault();
+    Font f = LoadFontEx(path.c_str(), pxSize, const_cast<int*>(cps.data()), static_cast<int>(cps.size()));
     if (f.texture.id != 0 && f.glyphCount > 100) {
         SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
         return f;
@@ -45,24 +76,15 @@ Font loadExactFont(const char* path, int pxSize, const std::vector<int>& cps) {
 
 void Fonts::init() {
     const std::vector<int> cps = buildCodepoints();
+    const std::vector<std::string> fontDirs = buildFontDirs();
 
-    const char* uiRegPaths[] = {
-        "C:/Windows/Fonts/segoeui.ttf",
-        "C:/Windows/Fonts/arial.ttf"
-    };
-    const char* uiSemiPaths[] = {
-        "C:/Windows/Fonts/seguisb.ttf",
-        "C:/Windows/Fonts/segoeui.ttf",
-        "C:/Windows/Fonts/arial.ttf"
-    };
-    const char* monoPaths[] = {
-        "C:/Windows/Fonts/consola.ttf",
-        "C:/Windows/Fonts/lucon.ttf"
-    };
+    const char* uiRegNames[]  = {"segoeui.ttf", "arial.ttf"};
+    const char* uiSemiNames[] = {"seguisb.ttf", "segoeui.ttf", "arial.ttf"};
+    const char* monoNames[]   = {"consola.ttf", "lucon.ttf"};
 
-    const char* uiReg  = pickExisting(uiRegPaths, 2);
-    const char* uiSemi = pickExisting(uiSemiPaths, 3);
-    const char* mono   = pickExisting(monoPaths, 2);
+    std::string uiReg  = pickExisting(fontDirs, uiRegNames, 2);
+    std::string uiSemi = pickExisting(fontDirs, uiSemiNames, 3);
+    std::string mono   = pickExisting(fontDirs, monoNames, 2);
 
     ui13   = loadExactFont(uiReg,  13, cps);
     ui15   = loadExactFont(uiReg,  15, cps);

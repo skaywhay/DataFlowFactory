@@ -17,8 +17,8 @@ struct GameSettings {
     bool muted = false;
     DisplayMode displayMode = DisplayMode::Windowed;
 
-    bool load(const std::string& path = "settings.dat");
-    bool save(const std::string& path = "settings.dat") const;
+    bool load(const std::string& path = "");
+    bool save(const std::string& path = "") const;
 };
 
 void applyAudioSettings(const GameSettings& settings, SoundBank& sounds);

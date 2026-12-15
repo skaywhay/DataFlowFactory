@@ -11,6 +11,15 @@ namespace {
 constexpr int DEFAULT_WIN_W = 1440;
 constexpr int DEFAULT_WIN_H = 900;
 
+std::string resolveSettingsPath(const std::string& path) {
+    if (!path.empty()) return path;
+    const char* appDir = GetApplicationDirectory();
+    if (appDir && appDir[0] != '\0') {
+        return std::string(appDir) + "settings.dat";
+    }
+    return "settings.dat";
+}
+
 void centerWindowOnCurrentMonitor(int w, int h) {
     int m = GetCurrentMonitor();
     int mw = GetMonitorWidth(m);
@@ -27,7 +36,7 @@ void centerWindowOnCurrentMonitor(int w, int h) {
 }
 
 bool GameSettings::load(const std::string& path) {
-    std::ifstream in(path);
+    std::ifstream in(resolveSettingsPath(path));
     if (!in) return false;
 
     std::string header;
@@ -48,7 +57,7 @@ bool GameSettings::load(const std::string& path) {
 }
 
 bool GameSettings::save(const std::string& path) const {
-    std::ofstream out(path, std::ios::trunc);
+    std::ofstream out(resolveSettingsPath(path), std::ios::trunc);
     if (!out) return false;
 
     out << "DATAFLOW_SETTINGS_V1\n";

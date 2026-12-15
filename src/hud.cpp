@@ -31,7 +31,7 @@ void Game::drawTopHud() {
              menuHover ? theme::textPrimary : theme::textSecondary);
     drawKeycap(fonts.mono13, "Esc", menuRect.x + 8.0f + menuTextW + 8.0f, menuRect.y + 7.0f);
     if (menuHover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        paused = true;
+        queueAction(UiAction::SetPaused, 1);
     }
 
     rx -= 16.0f;
@@ -92,16 +92,31 @@ void Game::drawTopHud() {
     drawText(fonts.mono15, monBuf, rx, 16.0f, theme::textPrimary);
 }
 
-void Game::drawObjectivesCard() {
+Rectangle Game::getObjectivesRect() const {
     float sw = static_cast<float>(GetScreenWidth());
     const LevelDef& lvl = currentLevel();
-
     int rows = static_cast<int>(lvl.objectives.size());
     bool showPenalties = (lvl.maxPenalties >= 0);
 
     float cardW = 280.0f;
     float cardH = 32.0f + rows * 36.0f + (showPenalties ? 24.0f : 0.0f);
-    Rectangle card = {sw - cardW - 16.0f, TOP_BAR_H + 16.0f, cardW, cardH};
+    return {sw - cardW - 16.0f, TOP_BAR_H + 16.0f, cardW, cardH};
+}
+
+Rectangle Game::getLiveChatRect() const {
+    float sh = static_cast<float>(GetScreenHeight());
+    const LevelDef& lvl = currentLevel();
+    bool awaitingNext = (tutorialIdx < lvl.tutorial.size() &&
+                         lvl.tutorial[tutorialIdx].cond == StepCond::Next);
+    return liveChat.computeRect(fonts, 16.0f, sh - HOTBAR_H - 16.0f, 420.0f, awaitingNext);
+}
+
+void Game::drawObjectivesCard() {
+    const LevelDef& lvl = currentLevel();
+    bool showPenalties = (lvl.maxPenalties >= 0);
+
+    Rectangle card = getObjectivesRect();
+    float cardW = card.width;
     drawPanel(card, theme::bg1);
 
     float y = card.y + 16.0f;
@@ -140,9 +155,7 @@ void Game::drawInspectorCard(int hx, int hy) {
     if (t.type == BuildingType::None && !isSourceGround) return;
 
     float sw = static_cast<float>(GetScreenWidth());
-    const LevelDef& lvl = currentLevel();
-    int objRows = static_cast<int>(lvl.objectives.size());
-    float objCardH = 32.0f + objRows * 36.0f + (lvl.maxPenalties >= 0 ? 24.0f : 0.0f);
+    float objCardH = getObjectivesRect().height;
 
     struct InfoRow { std::string k; std::string v; Color vCol; bool mono; };
     std::vector<InfoRow> rows;
@@ -176,10 +189,18 @@ void Game::drawInspectorCard(int hx, int hy) {
         if (bm.rotatable) {
             rows.push_back({"Выход", dirNameRu(t.dir), theme::textPrimary, false});
         }
-        if (bm.heatPerSec > 0.0f || t.cooledThisTick) {
+        if (bm.heatPerSec > 0.0f) {
             char tb[32];
-            std::snprintf(tb, sizeof(tb), "%.0f °C", t.temperature);
-            Color tc = (t.temperature > 75.0f) ? theme::danger : theme::textPrimary;
+            Color tc = theme::textPrimary;
+            if (t.temperature > 75.0f) {
+                std::snprintf(tb, sizeof(tb), "%.0f °C", t.temperature);
+                tc = theme::danger;
+            } else if (t.thermalEff > 1.01f) {
+                std::snprintf(tb, sizeof(tb), "%.0f °C (+12%%)", t.temperature);
+                tc = theme::success;
+            } else {
+                std::snprintf(tb, sizeof(tb), "%.0f °C", t.temperature);
+            }
             rows.push_back({"Температура", tb, tc, true});
         }
 
@@ -286,10 +307,11 @@ void Game::drawBottomHotbar() {
         Color iconTint = affordable ? WHITE : ColorAlpha(WHITE, 0.45f);
         DrawTexture(tex, static_cast<int>(r.x + (SLOT_W - 32.0f) * 0.5f), static_cast<int>(r.y + 8.0f), iconTint);
 
-        if (i < 9) {
-            char hk[4];
-            std::snprintf(hk, sizeof(hk), "%zu", i + 1);
-            drawText(fonts.mono13, hk, r.x + 5.0f, r.y + 3.0f, theme::textMuted);
+        static const char* const hotbarLabels[14] = {
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "[", "]"
+        };
+        if (i < 14) {
+            drawText(fonts.mono13, hotbarLabels[i], r.x + 5.0f, r.y + 3.0f, theme::textMuted);
         }
 
         float nw = measureText(fonts.ui13, bm.shortName);
@@ -358,18 +380,25 @@ void Game::drawLiveChat() {
     const LevelDef& lvl = currentLevel();
     bool awaitingNext = (tutorialIdx < lvl.tutorial.size() &&
                          lvl.tutorial[tutorialIdx].cond == StepCond::Next);
+    bool isFinalStep = (tutorialIdx < lvl.tutorial.size() &&
+                        lvl.tutorial[tutorialIdx].cond == StepCond::Final);
 
     bool clicked = liveChat.draw(fonts, sprites, 16.0f, sh - HOTBAR_H - 16.0f, 420.0f, awaitingNext);
-    if (clicked && awaitingNext && !paused) {
-        if (!liveChat.isComplete()) {
-            liveChat.finishTyping();
-        } else {
-            ++tutorialIdx;
-            if (tutorialIdx < lvl.tutorial.size()) {
-                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, -1.0f);
+    if (clicked && !paused) {
+        if (awaitingNext) {
+            if (!liveChat.isComplete()) {
+                liveChat.finishTyping();
             } else {
-                liveChat.clear();
+                ++tutorialIdx;
+                if (tutorialIdx < lvl.tutorial.size()) {
+                    float autoHide = (lvl.tutorial[tutorialIdx].cond == StepCond::Final) ? 10.0f : -1.0f;
+                    liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, autoHide);
+                } else {
+                    liveChat.clear();
+                }
             }
+        } else if (isFinalStep || liveChat.autoHideTimer > 0.0f) {
+            liveChat.clear();
         }
     }
 }

@@ -16,8 +16,8 @@ struct CampaignProgress {
     int nextShiftToPlay() const; // 1..8: первая непройденная доступная смена
     void recordWin(int shiftNumber, float elapsedSec);
 
-    bool load(const std::string& path = "progress.dat");
-    bool save(const std::string& path = "progress.dat") const;
+    bool load(const std::string& path = "");
+    bool save(const std::string& path = "") const;
 };
 
 }

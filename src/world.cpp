@@ -283,10 +283,16 @@ bool World::tryAcceptPacket(int x, int y, Dir fromDir, PacketType pkt) {
             if (cnt < 4) { ++cnt; return true; }
             return false;
         }
-        case BuildingType::Database:
-        case BuildingType::Crypto: {
+        case BuildingType::Database: {
             if (fromDir == t.dir) return false;
             if (pkt != PacketType::Json) return false;
+            int& cnt = t.inBuf[static_cast<size_t>(pkt)];
+            if (cnt < 4) { ++cnt; return true; }
+            return false;
+        }
+        case BuildingType::Crypto: {
+            if (fromDir == t.dir) return false;
+            if (pkt != PacketType::Http) return false;
             int& cnt = t.inBuf[static_cast<size_t>(pkt)];
             if (cnt < 4) { ++cnt; return true; }
             return false;
@@ -299,6 +305,7 @@ bool World::tryAcceptPacket(int x, int y, Dir fromDir, PacketType pkt) {
             return false;
         }
         case BuildingType::ProdGateway: {
+            t.activeHoldTimer = 0.6f;
             if (pkt == PacketType::Ddos) {
                 money = std::max(0, money - 5);
                 ++ddosPenalties;
@@ -337,6 +344,9 @@ void World::updatePowerAndCooling(float dt) {
     for (auto& t : tiles) {
         t.cooledThisTick = false;
         if (t.type == BuildingType::None) continue;
+        if (t.type == BuildingType::Cooler) {
+            t.activeThisTick = false;
+        }
         int p = buildingMeta(t.type).powerKw;
         if (p < 0) powerGenKw += (-p);
         else if (p > 0) powerDemandKw += p;
@@ -353,7 +363,7 @@ void World::updatePowerAndCooling(float dt) {
         }
     }
 
-    if (powerRatio > 0.05f) {
+    if (powerRatio > 0.01f) {
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
                 Tile& cooler = at(x, y);
@@ -411,7 +421,12 @@ void World::updateMachines(float dt) {
             Tile& t = at(x, y);
             if (t.type == BuildingType::None) continue;
             if (t.type != BuildingType::Cooler) {
-                t.activeThisTick = false;
+                if (t.activeHoldTimer > 0.0f) {
+                    t.activeHoldTimer = std::max(0.0f, t.activeHoldTimer - dt);
+                    t.activeThisTick = true;
+                } else {
+                    t.activeThisTick = false;
+                }
             }
 
             const BuildingMeta& bm = buildingMeta(t.type);
@@ -492,7 +507,7 @@ void World::updateMachines(float dt) {
                 case BuildingType::Parser:
                 case BuildingType::Database:
                 case BuildingType::Crypto: {
-                    PacketType inReq = (t.type == BuildingType::Parser) ? PacketType::Http : PacketType::Json;
+                    PacketType inReq = (t.type == BuildingType::Database) ? PacketType::Json : PacketType::Http;
                     PacketType outPkt = (t.type == BuildingType::Parser) ? PacketType::Json
                                       : (t.type == BuildingType::Database) ? PacketType::Sql
                                       : PacketType::Auth;
@@ -627,8 +642,10 @@ void World::updateTransport(float dt) {
                     }
                 }
             } else if (t.type == BuildingType::Splitter) {
-                if (t.slotIn.item != PacketType::None) {
-                    float effSpeed = speed * (0.35f + 0.65f * powerRatio);
+                if (powerRatio > 0.01f && t.slotIn.item != PacketType::None) {
+                    t.activeThisTick = true;
+                    t.activeHoldTimer = 0.25f;
+                    float effSpeed = speed * powerRatio;
                     t.slotIn.progress = std::min(1.0f, t.slotIn.progress + effSpeed * dt);
                     if (t.slotIn.progress >= 1.0f) {
                         std::array<Dir, 3> outs = {rotateCCW(t.dir), t.dir, rotateCW(t.dir)};
@@ -644,25 +661,35 @@ void World::updateTransport(float dt) {
                     }
                 }
             } else if (t.type == BuildingType::Merger) {
-                float effSpeed = speed * (0.35f + 0.65f * powerRatio);
-                if (t.slotOut.item != PacketType::None) {
-                    t.slotOut.progress = std::min(1.0f, t.slotOut.progress + effSpeed * dt);
-                    if (t.slotOut.progress >= 1.0f) {
-                        if (tryPushToNeighbor(x, y, t.dir, t.slotOut.item)) {
-                            t.slotOut.item = PacketType::None;
-                            t.slotOut.progress = 0.0f;
+                if (powerRatio > 0.01f) {
+                    bool hasPacket = (t.slotOut.item != PacketType::None) ||
+                                     (t.mergerIn[0] != PacketType::None) ||
+                                     (t.mergerIn[1] != PacketType::None) ||
+                                     (t.mergerIn[2] != PacketType::None);
+                    if (hasPacket) {
+                        t.activeThisTick = true;
+                        t.activeHoldTimer = 0.25f;
+                    }
+                    float effSpeed = speed * powerRatio;
+                    if (t.slotOut.item != PacketType::None) {
+                        t.slotOut.progress = std::min(1.0f, t.slotOut.progress + effSpeed * dt);
+                        if (t.slotOut.progress >= 1.0f) {
+                            if (tryPushToNeighbor(x, y, t.dir, t.slotOut.item)) {
+                                t.slotOut.item = PacketType::None;
+                                t.slotOut.progress = 0.0f;
+                            }
                         }
                     }
-                }
-                if (t.slotOut.item == PacketType::None) {
-                    for (int attempt = 0; attempt < 3; ++attempt) {
-                        int idx = (t.roundRobin + attempt) % 3;
-                        if (t.mergerIn[idx] != PacketType::None) {
-                            t.slotOut.item = t.mergerIn[idx];
-                            t.slotOut.progress = 0.0f;
-                            t.mergerIn[idx] = PacketType::None;
-                            t.roundRobin = static_cast<uint8_t>((idx + 1) % 3);
-                            break;
+                    if (t.slotOut.item == PacketType::None) {
+                        for (int attempt = 0; attempt < 3; ++attempt) {
+                            int idx = (t.roundRobin + attempt) % 3;
+                            if (t.mergerIn[idx] != PacketType::None) {
+                                t.slotOut.item = t.mergerIn[idx];
+                                t.slotOut.progress = 0.0f;
+                                t.mergerIn[idx] = PacketType::None;
+                                t.roundRobin = static_cast<uint8_t>((idx + 1) % 3);
+                                break;
+                            }
                         }
                     }
                 }

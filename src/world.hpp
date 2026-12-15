@@ -43,6 +43,7 @@ struct Tile {
     float thermalEff = 1.0f;
     bool cooledThisTick = false;
     bool activeThisTick = false;
+    float activeHoldTimer = 0.0f;
 
     void clearBuilding() {
         type = BuildingType::None;
@@ -64,6 +65,7 @@ struct Tile {
         thermalEff = 1.0f;
         cooledThisTick = false;
         activeThisTick = false;
+        activeHoldTimer = 0.0f;
     }
 };
 

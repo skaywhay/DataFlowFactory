@@ -54,6 +54,7 @@ void Game::init(bool loadSavedProgress) {
     fonts.init();
     sprites.init();
     sounds.init();
+    persistProgress = loadSavedProgress;
     progress.reset();
     settings = GameSettings{};
     if (loadSavedProgress) {
@@ -202,7 +203,9 @@ void Game::startShift(int levelIdx) {
     simSpeed = 1;
     simAccumulator = 0.0f;
     winDelayTimer = -1.0f;
+    winTime = 0.0f;
     isDraggingBuild = false;
+    isDraggingRemove = false;
     lastDragX = -1;
     lastDragY = -1;
 
@@ -219,7 +222,8 @@ void Game::startShift(int levelIdx) {
 
     liveChat.clear();
     if (!lvl.tutorial.empty()) {
-        liveChat.show(Speaker::Palych, lvl.tutorial[0].text, -1.0f);
+        float autoHide = (lvl.tutorial[0].cond == StepCond::Final) ? 10.0f : -1.0f;
+        liveChat.show(Speaker::Palych, lvl.tutorial[0].text, autoHide);
     }
 
     toastText.clear();
@@ -231,8 +235,11 @@ void Game::enterDebrief(bool success) {
     debriefSuccess = success;
     paused = false;
     if (success) {
-        progress.recordWin(currentLevel().number, world.simTime);
-        progress.save();
+        float finalTime = (winTime > 0.0f) ? winTime : world.simTime;
+        progress.recordWin(currentLevel().number, finalTime);
+        if (persistProgress) {
+            progress.save();
+        }
         transcript.setLines(currentLevel().debrief);
         sounds.playVictory();
     } else {
@@ -240,6 +247,53 @@ void Game::enterDebrief(bool success) {
         sounds.playAlert();
     }
     screen = Screen::Debrief;
+}
+
+void Game::queueAction(UiAction act, int arg) {
+    pendingAction = act;
+    pendingActionInt = arg;
+}
+
+void Game::queueScreen(Screen scr) {
+    pendingAction = UiAction::GoScreen;
+    pendingActionScreen = scr;
+}
+
+void Game::applyPendingUiAction() {
+    UiAction act = pendingAction;
+    if (act == UiAction::None) return;
+    pendingAction = UiAction::None;
+
+    switch (act) {
+        case UiAction::OpenBriefing:
+            openBriefing(pendingActionInt);
+            break;
+        case UiAction::StartShift:
+            startShift(pendingActionInt);
+            break;
+        case UiAction::GoScreen:
+            paused = false;
+            showSettings = false;
+            draggingVolume = false;
+            screen = pendingActionScreen;
+            break;
+        case UiAction::SetPaused:
+            paused = (pendingActionInt != 0);
+            break;
+        case UiAction::OpenSettings:
+            showSettings = true;
+            break;
+        case UiAction::CloseSettings:
+            showSettings = false;
+            draggingVolume = false;
+            settings.save();
+            break;
+        case UiAction::Quit:
+            shouldQuit = true;
+            break;
+        case UiAction::None:
+            break;
+    }
 }
 
 void Game::setupDemoShift1() {
@@ -267,19 +321,16 @@ void Game::setupDemoShift5() {
 }
 
 bool Game::isMouseOverHud(Vector2 mouse) const {
-    float sw = static_cast<float>(GetScreenWidth());
     float sh = static_cast<float>(GetScreenHeight());
 
     if (paused) return true;
     if (mouse.y <= TOP_BAR_H) return true;
     if (mouse.y >= sh - HOTBAR_H) return true;
 
-    Rectangle objArea = {sw - 296.0f, TOP_BAR_H + 16.0f, 280.0f, 140.0f};
-    if (CheckCollisionPointRec(mouse, objArea)) return true;
+    if (CheckCollisionPointRec(mouse, getObjectivesRect())) return true;
 
-    if (liveChat.active) {
-        Rectangle chatArea = {16.0f, sh - HOTBAR_H - 156.0f, 420.0f, 140.0f};
-        if (CheckCollisionPointRec(mouse, chatArea)) return true;
+    if (liveChat.active && CheckCollisionPointRec(mouse, getLiveChatRect())) {
+        return true;
     }
 
     return false;
@@ -350,7 +401,8 @@ void Game::handlePlayingHotkeys() {
         } else {
             ++tutorialIdx;
             if (tutorialIdx < lvl.tutorial.size()) {
-                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, -1.0f);
+                float autoHide = (lvl.tutorial[tutorialIdx].cond == StepCond::Final) ? 10.0f : -1.0f;
+                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, autoHide);
             } else {
                 liveChat.clear();
             }
@@ -376,11 +428,12 @@ void Game::handlePlayingHotkeys() {
     }
 
     auto hotbar = getHotbarBuildings();
-    const int numKeys[9] = {
+    const int numKeys[14] = {
         KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE,
-        KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE
+        KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_ZERO,
+        KEY_MINUS, KEY_EQUAL, KEY_LEFT_BRACKET, KEY_RIGHT_BRACKET
     };
-    for (int i = 0; i < 9 && static_cast<size_t>(i) < hotbar.size(); ++i) {
+    for (int i = 0; i < 14 && static_cast<size_t>(i) < hotbar.size(); ++i) {
         if (IsKeyPressed(numKeys[i])) {
             selectedBuilding = hotbar[static_cast<size_t>(i)];
         }
@@ -412,51 +465,79 @@ void Game::handlePlayingBuild(bool uiCaptures) {
         lastDragX = -1;
         lastDragY = -1;
     }
+    if (IsMouseButtonReleased(MOUSE_BUTTON_RIGHT)) {
+        isDraggingRemove = false;
+    }
 
     if (uiCaptures || !world.inBounds(tx, ty)) return;
 
-    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        isDraggingRemove = true;
+    }
+    if (isDraggingRemove && IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
         if (world.removeBuilding(tx, ty, true)) {
             sounds.playRemove();
         }
         return;
     }
 
-    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && selectedBuilding != BuildingType::None) {
-        if (!isDraggingBuild) {
+    if (selectedBuilding != BuildingType::None) {
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             isDraggingBuild = true;
+            lastDragX = tx;
+            lastDragY = ty;
             std::string reason;
             if (world.canPlace(tx, ty, selectedBuilding, &reason)) {
                 if (world.placeBuilding(tx, ty, selectedBuilding, selectedDir)) {
                     sounds.playPlace();
                 }
-                lastDragX = tx;
-                lastDragY = ty;
-            } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !reason.empty() && reason != "Клетка занята") {
+            } else if (!reason.empty() && reason != "Клетка занята") {
                 showToast(reason);
             }
-        } else if (tx != lastDragX || ty != lastDragY) {
-            int dx = tx - lastDragX;
-            int dy = ty - lastDragY;
+        } else if (isDraggingBuild && IsMouseButtonDown(MOUSE_BUTTON_LEFT) &&
+                   (tx != lastDragX || ty != lastDragY)) {
+            if (isBeltLike(selectedBuilding) && lastDragX >= 0 && lastDragY >= 0) {
+                // Пошаговая манхэттенская протяжка без пропусков при быстром движении мыши
+                int cx = lastDragX;
+                int cy = lastDragY;
+                int guard = 64;
+                while ((cx != tx || cy != ty) && guard-- > 0) {
+                    int remX = tx - cx;
+                    int remY = ty - cy;
+                    int stepX = 0;
+                    int stepY = 0;
+                    if (std::abs(remX) >= std::abs(remY)) {
+                        stepX = (remX > 0) ? 1 : -1;
+                    } else {
+                        stepY = (remY > 0) ? 1 : -1;
+                    }
 
-            if (isBeltLike(selectedBuilding) && (std::abs(dx) + std::abs(dy) == 1)) {
-                Dir dragDir = selectedDir;
-                if (dx == 1) dragDir = Dir::East;
-                else if (dx == -1) dragDir = Dir::West;
-                else if (dy == 1) dragDir = Dir::South;
-                else if (dy == -1) dragDir = Dir::North;
+                    Dir dragDir = selectedDir;
+                    if (stepX == 1) dragDir = Dir::East;
+                    else if (stepX == -1) dragDir = Dir::West;
+                    else if (stepY == 1) dragDir = Dir::South;
+                    else if (stepY == -1) dragDir = Dir::North;
 
-                selectedDir = dragDir;
-                if (world.inBounds(lastDragX, lastDragY) &&
-                    isBeltLike(world.at(lastDragX, lastDragY).type) &&
-                    !world.at(lastDragX, lastDragY).locked) {
-                    world.at(lastDragX, lastDragY).dir = dragDir;
+                    selectedDir = dragDir;
+                    if (world.inBounds(cx, cy) &&
+                        isBeltLike(world.at(cx, cy).type) &&
+                        !world.at(cx, cy).locked) {
+                        world.at(cx, cy).dir = dragDir;
+                    }
+
+                    cx += stepX;
+                    cy += stepY;
+                    if (world.inBounds(cx, cy) && world.canPlace(cx, cy, selectedBuilding)) {
+                        if (world.placeBuilding(cx, cy, selectedBuilding, selectedDir)) {
+                            sounds.playPlace();
+                        }
+                    }
                 }
-            }
-
-            if (world.canPlace(tx, ty, selectedBuilding)) {
-                if (world.placeBuilding(tx, ty, selectedBuilding, selectedDir)) {
-                    sounds.playPlace();
+            } else {
+                if (world.canPlace(tx, ty, selectedBuilding)) {
+                    if (world.placeBuilding(tx, ty, selectedBuilding, selectedDir)) {
+                        sounds.playPlace();
+                    }
                 }
             }
             lastDragX = tx;
@@ -473,7 +554,8 @@ void Game::updateTutorialAndEvents() {
         if (isTutorialStepSatisfied(world, step)) {
             ++tutorialIdx;
             if (tutorialIdx < lvl.tutorial.size()) {
-                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, -1.0f);
+                float autoHide = (lvl.tutorial[tutorialIdx].cond == StepCond::Final) ? 10.0f : -1.0f;
+                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, autoHide);
             } else {
                 liveChat.clear();
             }
@@ -481,13 +563,20 @@ void Game::updateTutorialAndEvents() {
     }
 
     for (size_t i = 0; i < lvl.events.size(); ++i) {
-        if (!firedEvents[i] && world.simTime >= lvl.events[i].atTime) {
+        if (firedEvents[i]) continue;
+        const TimedEvent& ev = lvl.events[i];
+        if (i > 0 && ev.setDdosEvery == 4 && !firedEvents[i - 1]) continue;
+
+        bool timeReady = (world.simTime >= ev.atTime);
+        bool deliveryReady = (ev.atDelivered >= 0 &&
+                              world.delivered[static_cast<size_t>(ev.atPacket)] >= ev.atDelivered);
+        if (timeReady || deliveryReady) {
             firedEvents[i] = true;
-            liveChat.show(lvl.events[i].line.who, lvl.events[i].line.text, 7.0f);
-            if (lvl.events[i].setDdosEvery >= 0) {
-                world.ddosEvery = lvl.events[i].setDdosEvery;
+            liveChat.show(ev.line.who, ev.line.text, 7.0f);
+            if (ev.setDdosEvery >= 0) {
+                world.ddosEvery = ev.setDdosEvery;
             }
-            if (lvl.events[i].line.who == Speaker::Roy) {
+            if (ev.line.who == Speaker::Roy) {
                 sounds.playAlert();
             }
         }
@@ -559,14 +648,15 @@ void Game::update(float frameDt) {
 
     if (!simPaused) {
         animTimer += frameDt * static_cast<float>(simSpeed);
-        if (animTimer >= 0.12f) {
+        while (animTimer >= 0.12f) {
             animTimer -= 0.12f;
             animFrame = (animFrame + 1) % SpriteBank::ANIM_FRAMES;
         }
 
         constexpr float FIXED_DT = 1.0f / 60.0f;
-        simAccumulator += frameDt * static_cast<float>(simSpeed);
         int maxSteps = 12;
+        simAccumulator = std::min(simAccumulator + frameDt * static_cast<float>(simSpeed),
+                                  FIXED_DT * static_cast<float>(maxSteps));
         while (simAccumulator >= FIXED_DT && maxSteps-- > 0) {
             world.step(FIXED_DT);
             simAccumulator -= FIXED_DT;
@@ -576,20 +666,20 @@ void Game::update(float frameDt) {
     updateTutorialAndEvents();
 
     const LevelDef& lvl = currentLevel();
-    if (isLevelFailed(world, lvl)) {
-        enterDebrief(false);
-        return;
-    }
-
-    if (evaluateObjectives(world, lvl)) {
-        if (winDelayTimer < 0.0f) {
+    if (winDelayTimer >= 0.0f) {
+        winDelayTimer -= frameDt;
+        if (winDelayTimer <= 0.0f) {
+            enterDebrief(true);
+            return;
+        }
+    } else {
+        if (isLevelFailed(world, lvl)) {
+            enterDebrief(false);
+            return;
+        }
+        if (evaluateObjectives(world, lvl)) {
+            winTime = world.simTime;
             winDelayTimer = 1.0f;
-        } else {
-            winDelayTimer -= frameDt;
-            if (winDelayTimer <= 0.0f) {
-                enterDebrief(true);
-                return;
-            }
         }
     }
 }
@@ -841,6 +931,7 @@ void Game::render() {
     }
 
     EndDrawing();
+    applyPendingUiAction();
 }
 
 }

@@ -9,14 +9,14 @@ namespace df {
 
 void Game::updateMainMenu(float dt) {
     animTimer += dt;
-    if (animTimer >= 0.12f) {
+    while (animTimer >= 0.12f) {
         animTimer -= 0.12f;
         animFrame = (animFrame + 1) % SpriteBank::ANIM_FRAMES;
     }
 
     constexpr float FIXED_DT = 1.0f / 60.0f;
-    simAccumulator += dt;
     int steps = 4;
+    simAccumulator = std::min(simAccumulator + dt, FIXED_DT * static_cast<float>(steps));
     while (simAccumulator >= FIXED_DT && steps-- > 0) {
         menuWorld.step(FIXED_DT);
         simAccumulator -= FIXED_DT;
@@ -66,26 +66,23 @@ void Game::drawMainMenu() {
     int nextShift = progress.nextShiftToPlay();
     std::string contLabel = "Продолжить · Смена " + std::to_string(nextShift);
     if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, contLabel, ButtonKind::Primary, interactive)) {
-        openBriefing(nextShift - 1);
-        return;
+        queueAction(UiAction::OpenBriefing, nextShift - 1);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Выбрать смену", ButtonKind::Secondary, interactive)) {
         selectedLevelIdx = std::clamp(nextShift - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
-        screen = Screen::LevelSelect;
-        return;
+        queueScreen(Screen::LevelSelect);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Настройки", ButtonKind::Secondary, interactive)) {
-        showSettings = true;
-        return;
+        queueAction(UiAction::OpenSettings);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Выход", ButtonKind::Ghost, interactive)) {
-        shouldQuit = true;
+        queueAction(UiAction::Quit);
     }
 
     if (showSettings) {
@@ -224,15 +221,13 @@ void Game::drawLevelSelect() {
 
     Rectangle startBtn = {cx, card.y + card.height - 24.0f - 36.0f, 200.0f, 36.0f};
     if (drawButton(fonts.ui15, startBtn, "Начать смену", ButtonKind::Primary, selUnlocked)) {
-        openBriefing(selectedLevelIdx);
-        return;
+        queueAction(UiAction::OpenBriefing, selectedLevelIdx);
     }
 
     float backW = std::ceil(measureText(fonts.ui15, "Назад")) + 16.0f;
     Rectangle backBtn = {pad - 8.0f, sh - pad - 36.0f, backW, 36.0f};
     if (drawButton(fonts.ui15, backBtn, "Назад", ButtonKind::Ghost)) {
-        screen = Screen::MainMenu;
-        return;
+        queueScreen(Screen::MainMenu);
     }
     drawKeycap(fonts.mono13, "Esc", backBtn.x + backBtn.width + 8.0f, backBtn.y + 8.0f);
 }
@@ -285,8 +280,7 @@ void Game::drawBriefing() {
     } else {
         Rectangle startBtn = {colX, footerY, 184.0f, 36.0f};
         if (drawButton(fonts.ui15, startBtn, "Начать смену", ButtonKind::Primary)) {
-            startShift(currentLevelIdx);
-            return;
+            queueAction(UiAction::StartShift, currentLevelIdx);
         }
         drawKeycap(fonts.mono13, "Enter", startBtn.x + startBtn.width + 12.0f, startBtn.y + 9.0f);
     }
@@ -340,8 +334,9 @@ void Game::drawDebrief() {
     }
 
     struct StatRow { const char* label; std::string val; Color col; };
+    float shownTime = (debriefSuccess && winTime > 0.0f) ? winTime : world.simTime;
     std::vector<StatRow> stats = {
-        {"Время смены", formatTime(world.simTime), theme::textPrimary},
+        {"Время смены", formatTime(shownTime), theme::textPrimary},
         {"Доставлено пакетов", std::to_string(world.totalDelivered), theme::textPrimary},
         {"Отражено DDoS", std::to_string(world.ddosBlocked), theme::textPrimary},
         {"Штрафы DDoS", std::to_string(world.ddosPenalties),
@@ -367,33 +362,40 @@ void Game::drawDebrief() {
         y += chatH + 32.0f;
     }
 
+    bool btnClicked = false;
     float bx = colX;
     if (debriefSuccess) {
         bool isLast = (lvl.number >= CampaignProgress::LEVEL_COUNT);
         const char* nextLbl = isLast ? "Дальше" : "Следующая смена";
         float nw = isLast ? 140.0f : 200.0f;
         if (drawButton(fonts.ui15, {bx, y, nw, 36.0f}, nextLbl, ButtonKind::Primary)) {
-            if (isLast) screen = Screen::Ending;
-            else openBriefing(currentLevelIdx + 1);
-            return;
+            btnClicked = true;
+            if (isLast) queueScreen(Screen::Ending);
+            else queueAction(UiAction::OpenBriefing, currentLevelIdx + 1);
         }
         bx += nw + 12.0f;
 
         if (drawButton(fonts.ui15, {bx, y, 148.0f, 36.0f}, "Переиграть", ButtonKind::Secondary)) {
-            startShift(currentLevelIdx);
-            return;
+            btnClicked = true;
+            queueAction(UiAction::StartShift, currentLevelIdx);
         }
         bx += 160.0f;
     } else {
         if (drawButton(fonts.ui15, {bx, y, 220.0f, 36.0f}, "Попробовать ещё раз", ButtonKind::Primary)) {
-            startShift(currentLevelIdx);
-            return;
+            btnClicked = true;
+            queueAction(UiAction::StartShift, currentLevelIdx);
         }
         bx += 232.0f;
     }
 
     if (drawButton(fonts.ui15, {bx, y, 108.0f, 36.0f}, "В меню", ButtonKind::Ghost)) {
-        screen = Screen::MainMenu;
+        btnClicked = true;
+        queueScreen(Screen::MainMenu);
+    }
+
+    if (!btnClicked && debriefSuccess && !transcript.isAllComplete() &&
+        IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        transcript.advance();
     }
 }
 
@@ -416,27 +418,22 @@ void Game::drawPauseModal() {
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Продолжить", ButtonKind::Primary)) {
-        paused = false;
-        return;
+        queueAction(UiAction::SetPaused, 0);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Начать заново", ButtonKind::Secondary)) {
-        startShift(currentLevelIdx);
-        return;
+        queueAction(UiAction::StartShift, currentLevelIdx);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Настройки", ButtonKind::Secondary)) {
-        showSettings = true;
-        return;
+        queueAction(UiAction::OpenSettings);
     }
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Выйти в меню", ButtonKind::Ghost)) {
-        paused = false;
-        showSettings = false;
-        screen = Screen::MainMenu;
+        queueScreen(Screen::MainMenu);
     }
 }
 
@@ -562,10 +559,7 @@ void Game::drawSettingsModal() {
     float footY = m.y + m.height - 24.0f - 36.0f;
     Rectangle doneBtn = {x, footY, 136.0f, 36.0f};
     if (drawButton(fonts.ui15, doneBtn, "Готово", ButtonKind::Primary)) {
-        showSettings = false;
-        draggingVolume = false;
-        settings.save();
-        return;
+        queueAction(UiAction::CloseSettings);
     }
     drawKeycap(fonts.mono13, "Esc", doneBtn.x + doneBtn.width + 12.0f, doneBtn.y + 8.0f);
 }
@@ -601,7 +595,7 @@ void Game::drawEnding() {
     y += 44.0f;
 
     if (drawButton(fonts.ui15, {colX, y, 160.0f, 36.0f}, "В меню", ButtonKind::Primary)) {
-        screen = Screen::MainMenu;
+        queueScreen(Screen::MainMenu);
     }
 }
 

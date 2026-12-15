@@ -573,9 +573,10 @@ float lpAlpha(float cutoffHz) {
 }
 
 Wave packWave(const std::vector<float>& buf, float masterGain) {
+    if (buf.empty()) return Wave{};
     int count = static_cast<int>(buf.size());
-    if (count < 1) count = 1;
-    short* data = static_cast<short*>(RL_MALLOC(count * sizeof(short)));
+    short* data = static_cast<short*>(RL_MALLOC(static_cast<size_t>(count) * sizeof(short)));
+    if (!data) return Wave{};
 
     int fadeOutLen = std::min(count / 4, AUDIO_RATE / 120);
     for (int i = 0; i < count; ++i) {
@@ -789,28 +790,35 @@ void SpriteBank::init() {
 }
 
 void SpriteBank::unload() {
-    for (auto& t : floorTiles) if (t.id) UnloadTexture(t);
-    for (auto& t : wallTiles) if (t.id) UnloadTexture(t);
-    for (auto& t : ispNode) if (t.id) UnloadTexture(t);
-    for (auto& t : archiveNode) if (t.id) UnloadTexture(t);
-    for (auto& t : cableStraight) if (t.id) UnloadTexture(t);
-    for (auto& t : cableLeft) if (t.id) UnloadTexture(t);
-    for (auto& t : cableRight) if (t.id) UnloadTexture(t);
-    for (auto& t : fiberStraight) if (t.id) UnloadTexture(t);
-    for (auto& t : fiberLeft) if (t.id) UnloadTexture(t);
-    for (auto& t : fiberRight) if (t.id) UnloadTexture(t);
+    auto safeUnload = [](Texture2D& t) {
+        if (t.id != 0) {
+            UnloadTexture(t);
+            t = Texture2D{};
+        }
+    };
+    for (auto& t : floorTiles) safeUnload(t);
+    for (auto& t : wallTiles) safeUnload(t);
+    for (auto& t : ispNode) safeUnload(t);
+    for (auto& t : archiveNode) safeUnload(t);
+    for (auto& t : cableStraight) safeUnload(t);
+    for (auto& t : cableLeft) safeUnload(t);
+    for (auto& t : cableRight) safeUnload(t);
+    for (auto& t : fiberStraight) safeUnload(t);
+    for (auto& t : fiberLeft) safeUnload(t);
+    for (auto& t : fiberRight) safeUnload(t);
     for (auto& arr : building) {
-        for (auto& t : arr) if (t.id) UnloadTexture(t);
+        for (auto& t : arr) safeUnload(t);
     }
-    for (auto& t : packet) if (t.id) UnloadTexture(t);
-    if (portraitPalych.id) UnloadTexture(portraitPalych);
-    if (portraitRoy.id) UnloadTexture(portraitRoy);
+    for (auto& t : packet) safeUnload(t);
+    safeUnload(portraitPalych);
+    safeUnload(portraitRoy);
 }
 
 void SoundBank::init() {
     if (!IsAudioDeviceReady()) return;
 
     auto load = [](Wave w) {
+        if (!w.data) return Sound{};
         Sound s = LoadSoundFromWave(w);
         UnloadWave(w);
         return s;

@@ -3,8 +3,22 @@
 #include <algorithm>
 #include <fstream>
 #include <string>
+#include <raylib.h>
 
 namespace df {
+
+namespace {
+
+std::string resolveProgressPath(const std::string& path) {
+    if (!path.empty()) return path;
+    const char* appDir = GetApplicationDirectory();
+    if (appDir && appDir[0] != '\0') {
+        return std::string(appDir) + "progress.dat";
+    }
+    return "progress.dat";
+}
+
+}
 
 void CampaignProgress::reset() {
     unlocked = 1;
@@ -34,7 +48,7 @@ void CampaignProgress::recordWin(int shiftNumber, float elapsedSec) {
 }
 
 bool CampaignProgress::load(const std::string& path) {
-    std::ifstream in(path);
+    std::ifstream in(resolveProgressPath(path));
     if (!in) return false;
 
     std::string header;
@@ -42,26 +56,30 @@ bool CampaignProgress::load(const std::string& path) {
         return false;
     }
 
+    CampaignProgress tmp;
+    tmp.reset();
+
     int unl = 1;
-    in >> unl;
-    if (!in) return false;
-    unlocked = std::clamp(unl, 1, LEVEL_COUNT);
+    if (!(in >> unl)) return false;
+    tmp.unlocked = std::clamp(unl, 1, LEVEL_COUNT);
 
     for (size_t i = 0; i < LEVEL_COUNT; ++i) {
         int c = 0;
-        in >> c;
-        completed[i] = (c != 0);
+        if (!(in >> c)) return false;
+        tmp.completed[i] = (c != 0);
     }
     for (size_t i = 0; i < LEVEL_COUNT; ++i) {
         float bt = 0.0f;
-        in >> bt;
-        bestTime[i] = std::max(0.0f, bt);
+        if (!(in >> bt)) return false;
+        tmp.bestTime[i] = std::max(0.0f, bt);
     }
-    return in.good() || in.eof();
+
+    *this = tmp;
+    return true;
 }
 
 bool CampaignProgress::save(const std::string& path) const {
-    std::ofstream out(path, std::ios::trunc);
+    std::ofstream out(resolveProgressPath(path), std::ios::trunc);
     if (!out) return false;
 
     out << "DATAFLOW_PROGRESS_V1\n";

@@ -35,6 +35,7 @@ add_executable(DataflowFactory
     src/game.cpp
     src/hud.cpp
     src/screens.cpp
+    src/win_console.cpp
 )
 
 set_target_properties(DataflowFactory PROPERTIES WIN32_EXECUTABLE ON)

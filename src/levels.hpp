@@ -58,6 +58,8 @@ struct TutorialStep {
 
 struct TimedEvent {
     float atTime = 0.0f;
+    int atDelivered = -1; // -1 — только по времени
+    PacketType atPacket = PacketType::None;
     ChatLine line{};
     int setDdosEvery = -1; // -1 — не менять
 };

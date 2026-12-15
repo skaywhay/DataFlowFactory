@@ -44,6 +44,8 @@ public:
     void update(float dt);
     bool isComplete() const;
 
+    Rectangle computeRect(const Fonts& fonts, float x, float bottomY, float width,
+                          bool showContinueHint) const;
     bool draw(const Fonts& fonts, const SpriteBank& sprites, float x, float bottomY, float width,
               bool showContinueHint) const;
 };

@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <raylib.h>
@@ -8,6 +9,7 @@
 #include "levels.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
+#include "win_console.hpp"
 #include "world.hpp"
 
 namespace {
@@ -155,6 +157,18 @@ int runHeadlessSelfTest() {
         aiTile.inBuf[static_cast<size_t>(PacketType::Sql)] = 3;
         aiTile.inBuf[static_cast<size_t>(PacketType::Auth)] = 3;
 
+        // Проверка Crypto: принимает только HTTP (не JSON) и выпускает AUTH
+        w.at(10, 22).ground = TileGround::IspNode;
+        w.at(10, 25).ground = TileGround::ArchiveNode;
+        ok &= w.placeBuilding(10, 22, BuildingType::Ingress, Dir::East);
+        ok &= w.placeBuilding(11, 22, BuildingType::Firewall, Dir::East);
+        ok &= w.placeBuilding(12, 22, BuildingType::Crypto, Dir::East);
+        ok &= w.placeBuilding(13, 22, BuildingType::ProdGateway, Dir::North);
+        ok &= w.placeBuilding(10, 25, BuildingType::Ingress, Dir::East);
+        ok &= w.placeBuilding(11, 25, BuildingType::Crypto, Dir::East);
+        ok &= w.placeBuilding(12, 25, BuildingType::ProdGateway, Dir::North);
+        ok &= w.placeBuilding(12, 20, BuildingType::PowerUnit, Dir::North);
+
         if (!ok) {
             std::cerr << "[SelfTest] FAIL: Sandbox pipeline placement failed\n";
             return 1;
@@ -166,11 +180,14 @@ int runHeadlessSelfTest() {
 
         if (w.ddosBlocked < 3 || w.researchPoints < 5 ||
             w.delivered[static_cast<size_t>(PacketType::Json)] < 4 ||
+            w.delivered[static_cast<size_t>(PacketType::Auth)] < 4 ||
+            w.at(11, 25).inBuf[static_cast<size_t>(PacketType::Json)] != 0 ||
             w.delivered[static_cast<size_t>(PacketType::Ai)] < 2 ||
             aiTile.temperature >= 65.0f) {
             std::cerr << "[SelfTest] FAIL: Pipeline metrics invalid (blocked=" << w.ddosBlocked
                       << " rp=" << w.researchPoints
                       << " json=" << w.delivered[static_cast<size_t>(PacketType::Json)]
+                      << " auth=" << w.delivered[static_cast<size_t>(PacketType::Auth)]
                       << " ai=" << w.delivered[static_cast<size_t>(PacketType::Ai)]
                       << " aiTemp=" << aiTile.temperature << ")\n";
             return 1;
@@ -197,6 +214,19 @@ int runHeadlessSelfTest() {
         std::remove(tmpPath.c_str());
         if (p2.unlocked != 3 || !p2.completed[0] || !p2.completed[1] || p2.completed[2]) {
             std::cerr << "[SelfTest] FAIL: progress roundtrip mismatch\n";
+            return 1;
+        }
+
+        // Атомарность загрузки при усечённом файле
+        const std::string badPath = "selftest_progress_bad.tmp";
+        {
+            std::ofstream bad(badPath, std::ios::trunc);
+            bad << "DATAFLOW_PROGRESS_V1\n5\n1 1 1\n";
+        }
+        bool badOk = p2.load(badPath);
+        std::remove(badPath.c_str());
+        if (badOk || p2.unlocked != 3 || p2.completed[2]) {
+            std::cerr << "[SelfTest] FAIL: truncated progress corrupted state\n";
             return 1;
         }
     }
@@ -238,9 +268,11 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--self-test") == 0) {
+            df::attachParentConsole();
             return runHeadlessSelfTest();
         }
         if (std::strcmp(argv[i], "--smoke-gui") == 0) {
+            df::attachParentConsole();
             smokeGui = true;
         }
         if (std::strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {

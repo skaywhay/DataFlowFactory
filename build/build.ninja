@@ -159,6 +159,16 @@ build CMakeFiles/DataflowFactory.dir/src/screens.cpp.obj: CXX_COMPILER__Dataflow
   OBJECT_FILE_DIR = CMakeFiles\DataflowFactory.dir\src
   TARGET_SUPPORT_DIR = CMakeFiles\DataflowFactory.dir
 
+build CMakeFiles/DataflowFactory.dir/src/win_console.cpp.obj: CXX_COMPILER__DataflowFactory_unscanned_Release Z$:/src/win_console.cpp || cmake_object_order_depends_target_DataflowFactory
+  CONFIG = Release
+  DEFINES = -DGRAPHICS_API_OPENGL_33 -DPLATFORM_DESKTOP
+  DEP_FILE = CMakeFiles\DataflowFactory.dir\src\win_console.cpp.obj.d
+  FLAGS = -O3 -DNDEBUG -std=c++17 -Wall -Wextra -Wno-missing-field-initializers
+  INCLUDES = -IZ:/src -IZ:/build/_deps/raylib-src/src -IZ:/build/_deps/raylib-src/src/external/glfw/include
+  OBJECT_DIR = CMakeFiles\DataflowFactory.dir
+  OBJECT_FILE_DIR = CMakeFiles\DataflowFactory.dir\src
+  TARGET_SUPPORT_DIR = CMakeFiles\DataflowFactory.dir
+
 
 # =============================================================================
 # Link build statements for EXECUTABLE target DataflowFactory
@@ -167,7 +177,7 @@ build CMakeFiles/DataflowFactory.dir/src/screens.cpp.obj: CXX_COMPILER__Dataflow
 #############################################
 # Link the executable DataflowFactory.exe
 
-build DataflowFactory.exe: CXX_EXECUTABLE_LINKER__DataflowFactory_Release CMakeFiles/DataflowFactory.dir/src/main.cpp.obj CMakeFiles/DataflowFactory.dir/src/font_ui.cpp.obj CMakeFiles/DataflowFactory.dir/src/sprites.cpp.obj CMakeFiles/DataflowFactory.dir/src/world.cpp.obj CMakeFiles/DataflowFactory.dir/src/levels.cpp.obj CMakeFiles/DataflowFactory.dir/src/progress.cpp.obj CMakeFiles/DataflowFactory.dir/src/settings.cpp.obj CMakeFiles/DataflowFactory.dir/src/chat.cpp.obj CMakeFiles/DataflowFactory.dir/src/game.cpp.obj CMakeFiles/DataflowFactory.dir/src/hud.cpp.obj CMakeFiles/DataflowFactory.dir/src/screens.cpp.obj | _deps/raylib-build/raylib/libraylib.a || _deps/raylib-build/raylib/external/glfw/src/glfw _deps/raylib-build/raylib/libraylib.a
+build DataflowFactory.exe: CXX_EXECUTABLE_LINKER__DataflowFactory_Release CMakeFiles/DataflowFactory.dir/src/main.cpp.obj CMakeFiles/DataflowFactory.dir/src/font_ui.cpp.obj CMakeFiles/DataflowFactory.dir/src/sprites.cpp.obj CMakeFiles/DataflowFactory.dir/src/world.cpp.obj CMakeFiles/DataflowFactory.dir/src/levels.cpp.obj CMakeFiles/DataflowFactory.dir/src/progress.cpp.obj CMakeFiles/DataflowFactory.dir/src/settings.cpp.obj CMakeFiles/DataflowFactory.dir/src/chat.cpp.obj CMakeFiles/DataflowFactory.dir/src/game.cpp.obj CMakeFiles/DataflowFactory.dir/src/hud.cpp.obj CMakeFiles/DataflowFactory.dir/src/screens.cpp.obj CMakeFiles/DataflowFactory.dir/src/win_console.cpp.obj | _deps/raylib-build/raylib/libraylib.a || _deps/raylib-build/raylib/external/glfw/src/glfw _deps/raylib-build/raylib/libraylib.a
   CONFIG = Release
   FLAGS = -O3 -DNDEBUG
   LINK_FLAGS = -mwindows -static -static-libgcc -static-libstdc++

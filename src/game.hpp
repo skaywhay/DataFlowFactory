@@ -29,6 +29,7 @@ public:
     bool showSettings = false;
     bool draggingVolume = false;
     bool shouldQuit = false;
+    bool persistProgress = true;
 
     World world;
     World menuWorld;
@@ -45,6 +46,7 @@ public:
     int selectedLevelIdx = 0;
     bool debriefSuccess = true;
     float winDelayTimer = -1.0f;
+    float winTime = 0.0f;
 
     size_t tutorialIdx = 0;
     std::vector<bool> firedEvents;
@@ -60,6 +62,7 @@ public:
     BuildingType selectedBuilding = BuildingType::None;
     Dir selectedDir = Dir::East;
     bool isDraggingBuild = false;
+    bool isDraggingRemove = false;
     int lastDragX = -1;
     int lastDragY = -1;
 
@@ -95,9 +98,29 @@ private:
     static constexpr float TOP_BAR_H = 48.0f;
     static constexpr float HOTBAR_H = 88.0f;
 
+    enum class UiAction {
+        None,
+        OpenBriefing,
+        StartShift,
+        GoScreen,
+        SetPaused,
+        OpenSettings,
+        CloseSettings,
+        Quit
+    };
+    UiAction pendingAction = UiAction::None;
+    int pendingActionInt = 0;
+    Screen pendingActionScreen = Screen::MainMenu;
+
+    void queueAction(UiAction act, int arg = 0);
+    void queueScreen(Screen scr);
+    void applyPendingUiAction();
+
     void initMenuShowcase();
     void fitCameraToWorld();
 
+    Rectangle getObjectivesRect() const;
+    Rectangle getLiveChatRect() const;
     bool isMouseOverHud(Vector2 mouse) const;
     void handlePlayingCamera(float dt, bool uiCaptures);
     void handlePlayingHotkeys();

@@ -74,7 +74,7 @@ const std::vector<LevelDef>& allLevels() {
             l.tutorial = {
                 {"Красные пакеты надо отсекать до Прода. Для этого есть фаервол.",
                  StepCond::Next, BuildingType::None, {0, 0, 0, 0}, Dir::East, PacketType::None, 0},
-                {"Поставь фаервол на пути кабеля. Вход сзади, выход по стрелке. Он сжигает DDoS, а сырой трафик превращает в HTTP.",
+                {"Поставь фаервол на пути кабеля. Выход по стрелке, вход с любой другой стороны. Он сжигает DDoS, а сырой трафик превращает в HTTP.",
                  StepCond::PlacedAny, BuildingType::Firewall, {0, 0, 0, 0}, Dir::East, PacketType::None, 0},
                 {"Соедини выход фаервола с Продом.",
                  StepCond::Delivered, BuildingType::Cable, {0, 0, 0, 0}, Dir::East, PacketType::Http, 1},
@@ -136,7 +136,7 @@ const std::vector<LevelDef>& allLevels() {
             l.ddosEvery = 4;
             l.briefing = {
                 {Speaker::Palych, "Завтра приходит инвестор. Ему нужны не только ответы клиентам, но и аналитика."},
-                {Speaker::Palych, "Лаборатория R&D считает метрики из любых пакетов. Поток придётся делить: роутер раскидывает пакеты по очереди на три выхода."},
+                {Speaker::Palych, "Лаборатория R&D считает метрики из любых чистых пакетов (кроме DDoS). Поток придётся делить: роутер раскидывает пакеты по очереди на три выхода."},
                 {Speaker::Palych, "Двадцать JSON в Прод и тридцать очков исследований."}
             };
             l.debrief = {
@@ -151,7 +151,7 @@ const std::vector<LevelDef>& allLevels() {
             l.number = 5;
             l.title = "Жара";
             l.clock = "03:15";
-            l.summary = "Записать поток из архива в СУБД, удержать температуру кулером и хватить питания.";
+            l.summary = "Записать поток из архива в СУБД, удержать температуру кулером и уложиться в лимит питания.";
             l.archive = {{4, 7, 2, 3}};
             l.prods = {{22, 8}};
             l.startMoney = 700;
@@ -184,23 +184,26 @@ const std::vector<LevelDef>& allLevels() {
             l.number = 6;
             l.title = "Крест-накрест";
             l.clock = "04:00";
-            l.summary = "Протащить два потока архива через узкий проход к двум Продам с помощью оптики, свитча и моста.";
-            l.archive = {{2, 2, 2, 2}, {2, 13, 2, 2}};
+            l.summary = "Протащить потоки JSON и SQL из двух архивов через проход шириной в одну клетку с помощью оптики, свитча и моста.";
+            l.archive = {{2, 3, 1, 2}, {2, 13, 1, 2}};
             l.prods = {{24, 3}, {24, 14}};
-            l.walls = {{12, 1, 1, 7}, {12, 10, 1, 7}};
+            l.walls = {{12, 1, 1, 8}, {12, 10, 1, 7}};
             l.startMoney = 900;
             l.allowed = {
                 BuildingType::Cable, BuildingType::Fiber, BuildingType::Bridge,
                 BuildingType::Splitter, BuildingType::Merger, BuildingType::Ingress,
                 BuildingType::Database, BuildingType::PowerUnit, BuildingType::Cooler
             };
-            l.objectives = {{ObjKind::Deliver, PacketType::Sql, 25, "SQL в Прод"}};
+            l.objectives = {
+                {ObjKind::Deliver, PacketType::Json, 25, "JSON в Прод"},
+                {ObjKind::Deliver, PacketType::Sql, 25, "SQL в Прод"}
+            };
             l.maxPenalties = -1;
             l.ddosEvery = 0;
             l.briefing = {
                 {Speaker::Palych, "Подключили второй архив. Беда в том, что к Продам ведёт одна узкая дверь в ряду стоек."},
                 {Speaker::Palych, "Два потока можно слить свитчем, а если кабели надо пересечь, ставь мост. Он пропускает горизонталь и вертикаль, не смешивая."},
-                {Speaker::Palych, "Нужно двадцать пять SQL. Выдали оптоволокно, оно в два с половиной раза быстрее."}
+                {Speaker::Palych, "Нужно по двадцать пять JSON и SQL. Выдали оптоволокно, оно в два с половиной раза быстрее."}
             };
             l.debrief = {
                 {Speaker::Palych, "Я бы там всё перепаял. Но работает, значит не трогаем."}
@@ -223,8 +226,7 @@ const std::vector<LevelDef>& allLevels() {
                 BuildingType::Cable, BuildingType::Fiber, BuildingType::Bridge,
                 BuildingType::Splitter, BuildingType::Merger, BuildingType::Ingress,
                 BuildingType::Firewall, BuildingType::Parser, BuildingType::Database,
-                BuildingType::Crypto, BuildingType::ResearchLab, BuildingType::PowerUnit,
-                BuildingType::Cooler
+                BuildingType::Crypto, BuildingType::PowerUnit, BuildingType::Cooler
             };
             l.objectives = {
                 {ObjKind::Deliver, PacketType::Auth, 15, "AUTH в Прод"},
@@ -234,7 +236,7 @@ const std::vector<LevelDef>& allLevels() {
             l.ddosEvery = 4;
             l.briefing = {
                 {Speaker::Palych, "«Рой» подбирает пароли к клиентским аккаунтам. Нужна авторизация."},
-                {Speaker::Palych, "Крипто-узел подписывает JSON и выдаёт токены AUTH. Базу не бросай, нужны оба потока."},
+                {Speaker::Palych, "Крипто-узел подписывает чистый HTTP с ISP и выдаёт токены AUTH. Базу питай с архива или парсера, нужны оба потока."},
                 {Speaker::Roy, "мы видим ваш подвал"},
                 {Speaker::Palych, "Не обращай внимания. Пишут всем подряд."}
             };
@@ -259,7 +261,7 @@ const std::vector<LevelDef>& allLevels() {
                 BuildingType::Cable, BuildingType::Fiber, BuildingType::Bridge,
                 BuildingType::Splitter, BuildingType::Merger, BuildingType::Ingress,
                 BuildingType::Firewall, BuildingType::Parser, BuildingType::Database,
-                BuildingType::Crypto, BuildingType::AiCluster, BuildingType::ResearchLab,
+                BuildingType::Crypto, BuildingType::AiCluster,
                 BuildingType::PowerUnit, BuildingType::Cooler
             };
             l.objectives = {{ObjKind::Deliver, PacketType::Ai, 25, "AI в Прод"}};
@@ -271,9 +273,9 @@ const std::vector<LevelDef>& allLevels() {
                 {Speaker::Palych, "«Рой» обещал прийти. Фаерволы держи наготове."}
             };
             l.events = {
-                {110.0f, {Speaker::Palych, "Вижу рост трафика с их подсетей. Сейчас начнётся."}, -1},
-                {120.0f, {Speaker::Roy, "доброе утро"}, 2},
-                {160.0f, {Speaker::Palych, "Отбились. Дальше обычный поток."}, 4}
+                {75.0f, 5, PacketType::Ai, {Speaker::Palych, "Вижу рост трафика с их подсетей. Сейчас начнётся."}, -1},
+                {85.0f, 8, PacketType::Ai, {Speaker::Roy, "доброе утро"}, 2},
+                {135.0f, 18, PacketType::Ai, {Speaker::Palych, "Отбились. Дальше обычный поток."}, 4}
             };
             l.debrief = {
                 {Speaker::Palych, "Восемь ноль-ноль. Продукт открыт, всё отвечает."},

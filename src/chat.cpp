@@ -167,11 +167,9 @@ void LiveChatBox::update(float dt) {
     }
 }
 
-bool LiveChatBox::draw(const Fonts& fonts, const SpriteBank& sprites, float x, float bottomY, float width,
-                       bool showContinueHint) const {
-    if (!active) return false;
-
-    std::string shown = utf8Prefix(fullText, static_cast<size_t>(charProgress));
+Rectangle LiveChatBox::computeRect(const Fonts& fonts, float x, float bottomY, float width,
+                                   bool showContinueHint) const {
+    if (!active) return {0.0f, 0.0f, 0.0f, 0.0f};
 
     // Считаем высоту полного текста заранее, чтобы панель не прыгала при печати
     float innerW = width - 32.0f - ((speaker == Speaker::System) ? 0.0f : 64.0f);
@@ -204,7 +202,15 @@ bool LiveChatBox::draw(const Fonts& fonts, const SpriteBank& sprites, float x, f
     float contentH = (speaker == Speaker::System) ? std::max(24.0f, estH) : std::max(48.0f, 20.0f + estH);
     float footerH = showContinueHint ? 28.0f : 0.0f;
     float panelH = std::ceil((32.0f + contentH + footerH) / 4.0f) * 4.0f;
-    Rectangle panel = {std::round(x), std::round(bottomY - panelH), width, panelH};
+    return {std::round(x), std::round(bottomY - panelH), width, panelH};
+}
+
+bool LiveChatBox::draw(const Fonts& fonts, const SpriteBank& sprites, float x, float bottomY, float width,
+                       bool showContinueHint) const {
+    if (!active) return false;
+
+    std::string shown = utf8Prefix(fullText, static_cast<size_t>(charProgress));
+    Rectangle panel = computeRect(fonts, x, bottomY, width, showContinueHint);
 
     drawPanel(panel, theme::bg1);
     drawChatRow(fonts, sprites, speaker, shown, panel.x + 16.0f, panel.y + 16.0f, width - 32.0f);
