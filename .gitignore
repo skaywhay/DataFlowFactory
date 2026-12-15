@@ -1,0 +1,31 @@
+# Сборка и бинарники
+build/
+out/
+*.exe
+*.dll
+*.lib
+*.a
+*.o
+*.obj
+*.pdb
+*.ilk
+*.exp
+
+# Локальные сохранения, настройки и временные файлы
+progress.dat
+settings.dat
+savegame.dat
+*.tmp
+*.log
+
+# IDE и редакторы
+.vscode/
+.vs/
+.idea/
+cmake-build-*/
+CMakeUserPresets.json
+
+# Система
+Thumbs.db
+desktop.ini
+.DS_Store

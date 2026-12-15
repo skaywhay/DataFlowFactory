@@ -1,0 +1,608 @@
+#include "game.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include "theme.hpp"
+
+namespace df {
+
+void Game::updateMainMenu(float dt) {
+    animTimer += dt;
+    if (animTimer >= 0.12f) {
+        animTimer -= 0.12f;
+        animFrame = (animFrame + 1) % SpriteBank::ANIM_FRAMES;
+    }
+
+    constexpr float FIXED_DT = 1.0f / 60.0f;
+    simAccumulator += dt;
+    int steps = 4;
+    while (simAccumulator >= FIXED_DT && steps-- > 0) {
+        menuWorld.step(FIXED_DT);
+        simAccumulator -= FIXED_DT;
+    }
+
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+    menuCamera.offset = {440.0f + (sw - 440.0f) * 0.5f, sh * 0.5f};
+    menuCamera.zoom = 2.0f;
+    menuCamera.target = {22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
+
+    if (showSettings) {
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            showSettings = false;
+            draggingVolume = false;
+            settings.save();
+        }
+        return;
+    }
+
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        openBriefing(progress.nextShiftToPlay() - 1);
+    }
+}
+
+void Game::drawMainMenu() {
+    float sh = static_cast<float>(GetScreenHeight());
+
+    BeginMode2D(menuCamera);
+    drawWorldTiles(menuWorld, false);
+    EndMode2D();
+
+    constexpr float PANEL_W = 440.0f;
+    DrawRectangleRec({0.0f, 0.0f, PANEL_W, sh}, ColorAlpha(theme::bg0, 235.0f / 255.0f));
+    DrawLineEx({PANEL_W, 0.0f}, {PANEL_W, sh}, 1.0f, theme::hairline);
+
+    float x = 48.0f;
+    float contentH = 40.0f + 12.0f + 20.0f + 40.0f + 4.0f * 36.0f + 3.0f * 12.0f;
+    float y = std::round((sh - contentH) * 0.5f);
+
+    drawText(fonts.ui40s, "DATAFLOW", x, y, theme::textPrimary);
+    y += 52.0f;
+    drawText(fonts.ui15, "Ночные смены в серверной «Кронштейна»", x, y, theme::textSecondary);
+    y += 56.0f;
+
+    bool interactive = !showSettings;
+    int nextShift = progress.nextShiftToPlay();
+    std::string contLabel = "Продолжить · Смена " + std::to_string(nextShift);
+    if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, contLabel, ButtonKind::Primary, interactive)) {
+        openBriefing(nextShift - 1);
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Выбрать смену", ButtonKind::Secondary, interactive)) {
+        selectedLevelIdx = std::clamp(nextShift - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
+        screen = Screen::LevelSelect;
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Настройки", ButtonKind::Secondary, interactive)) {
+        showSettings = true;
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Выход", ButtonKind::Ghost, interactive)) {
+        shouldQuit = true;
+    }
+
+    if (showSettings) {
+        drawSettingsModal();
+    }
+}
+
+void Game::updateLevelSelect(float dt) {
+    (void)dt;
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        screen = Screen::MainMenu;
+        return;
+    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+        selectedLevelIdx = std::min(selectedLevelIdx + 1, static_cast<int>(allLevels().size()) - 1);
+    }
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
+        selectedLevelIdx = std::max(selectedLevelIdx - 1, 0);
+    }
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+        if (selectedLevelIdx + 1 <= progress.unlocked) {
+            openBriefing(selectedLevelIdx);
+        }
+    }
+}
+
+void Game::drawLevelSelect() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+
+    float pad = 48.0f;
+    drawText(fonts.ui26s, "Смены", pad, pad, theme::textPrimary);
+
+    const auto& levels = allLevels();
+    float listX = pad;
+    float listY = pad + 48.0f;
+    constexpr float LIST_W = 480.0f;
+    constexpr float ROW_H = 56.0f;
+    constexpr float ROW_GAP = 4.0f;
+
+    Vector2 mouse = GetMousePosition();
+
+    for (size_t i = 0; i < levels.size(); ++i) {
+        const LevelDef& lvl = levels[i];
+        bool unlocked = (lvl.number <= progress.unlocked);
+        bool done = progress.completed[i];
+        bool selected = (static_cast<int>(i) == selectedLevelIdx);
+
+        Rectangle row = {listX, listY + i * (ROW_H + ROW_GAP), LIST_W, ROW_H};
+        bool hovered = CheckCollisionPointRec(mouse, row);
+
+        Color bg = selected ? theme::bg3 : (hovered ? theme::bg2 : theme::bg1);
+        DrawRectangleRec(row, bg);
+        DrawRectangleLinesEx(row, 1.0f, theme::hairline);
+
+        if (selected) {
+            DrawRectangleRec({row.x, row.y, 2.0f, row.height}, theme::accent);
+        }
+
+        char numBuf[8];
+        std::snprintf(numBuf, sizeof(numBuf), "%02d", lvl.number);
+        drawText(fonts.mono15, numBuf, row.x + 16.0f, row.y + 20.0f,
+                 selected ? theme::accent : theme::textMuted);
+
+        drawText(fonts.ui15, lvl.title, row.x + 56.0f, row.y + 20.0f,
+                 unlocked ? theme::textPrimary : theme::textMuted);
+
+        std::string status;
+        Color statusCol = theme::textMuted;
+        if (done) {
+            status = "пройдена · " + formatTime(progress.bestTime[i]);
+            statusCol = theme::success;
+        } else if (unlocked) {
+            status = "доступна";
+            statusCol = theme::textSecondary;
+        } else {
+            status = "закрыта";
+            statusCol = theme::textMuted;
+        }
+        float stW = measureText(fonts.ui13, status);
+        drawText(fonts.ui13, status, row.x + LIST_W - 16.0f - stW, row.y + 21.0f, statusCol);
+
+        if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            selectedLevelIdx = static_cast<int>(i);
+        }
+    }
+
+    const LevelDef& sel = levels[static_cast<size_t>(selectedLevelIdx)];
+    bool selUnlocked = (sel.number <= progress.unlocked);
+
+    float cardX = listX + LIST_W + 32.0f;
+    float cardW = std::min(560.0f, sw - cardX - pad);
+    float cardH = 8 * ROW_H + 7 * ROW_GAP;
+    Rectangle card = {cardX, listY, cardW, cardH};
+    drawPanel(card, theme::bg1);
+
+    float cx = card.x + 24.0f;
+    float cy = card.y + 24.0f;
+    float innerW = cardW - 48.0f;
+
+    std::string tapeLbl = "Смена " + std::to_string(sel.number) + " · " + sel.title;
+    drawTape(fonts.mono15, tapeLbl, cx, cy);
+    float clkW = measureText(fonts.mono13, sel.clock);
+    drawText(fonts.mono13, sel.clock, card.x + cardW - 24.0f - clkW, cy + 4.0f, theme::textMuted);
+
+    cy += 44.0f;
+    float sumH = drawTextWrapped(fonts.ui15, sel.summary, {cx, cy, innerW, 0.0f}, theme::textSecondary, 6.0f);
+    cy += sumH + 28.0f;
+
+    drawText(fonts.ui13, "Цели смены", cx, cy, theme::textMuted);
+    cy += 24.0f;
+
+    for (const auto& obj : sel.objectives) {
+        char obuf[64];
+        std::snprintf(obuf, sizeof(obuf), "%d", obj.target);
+        drawText(fonts.ui15, obj.label, cx, cy, theme::textPrimary);
+        float ow = measureText(fonts.mono15, obuf);
+        drawText(fonts.mono15, obuf, cx + innerW - ow, cy, theme::accent);
+        cy += 28.0f;
+    }
+
+    if (sel.maxPenalties >= 0) {
+        char pbuf[32];
+        std::snprintf(pbuf, sizeof(pbuf), "не более %d", sel.maxPenalties);
+        drawText(fonts.ui15, "Штрафы DDoS", cx, cy, theme::textSecondary);
+        float pw = measureText(fonts.mono13, pbuf);
+        drawText(fonts.mono13, pbuf, cx + innerW - pw, cy + 2.0f, theme::textMuted);
+        cy += 28.0f;
+    }
+
+    char budBuf[32];
+    std::snprintf(budBuf, sizeof(budBuf), "$ %d", sel.startMoney);
+    drawText(fonts.ui15, "Стартовый бюджет", cx, cy, theme::textSecondary);
+    float bw = measureText(fonts.mono15, budBuf);
+    drawText(fonts.mono15, budBuf, cx + innerW - bw, cy, theme::textPrimary);
+
+    Rectangle startBtn = {cx, card.y + card.height - 24.0f - 36.0f, 200.0f, 36.0f};
+    if (drawButton(fonts.ui15, startBtn, "Начать смену", ButtonKind::Primary, selUnlocked)) {
+        openBriefing(selectedLevelIdx);
+        return;
+    }
+
+    float backW = std::ceil(measureText(fonts.ui15, "Назад")) + 16.0f;
+    Rectangle backBtn = {pad - 8.0f, sh - pad - 36.0f, backW, 36.0f};
+    if (drawButton(fonts.ui15, backBtn, "Назад", ButtonKind::Ghost)) {
+        screen = Screen::MainMenu;
+        return;
+    }
+    drawKeycap(fonts.mono13, "Esc", backBtn.x + backBtn.width + 8.0f, backBtn.y + 8.0f);
+}
+
+void Game::updateBriefing(float dt) {
+    transcript.update(dt);
+
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        screen = Screen::LevelSelect;
+        return;
+    }
+
+    bool pressedAdvance = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE);
+    if (pressedAdvance) {
+        if (!transcript.isAllComplete()) {
+            transcript.advance();
+        } else {
+            startShift(currentLevelIdx);
+        }
+    }
+}
+
+void Game::drawBriefing() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+    const LevelDef& lvl = currentLevel();
+
+    constexpr float COL_W = 640.0f;
+    float colX = std::round((sw - COL_W) * 0.5f);
+    float y = 72.0f;
+
+    std::string tapeLbl = "Смена " + std::to_string(lvl.number) + " · " + lvl.title;
+    drawTape(fonts.mono15, tapeLbl, colX, y);
+    float clkW = measureText(fonts.mono13, lvl.clock);
+    drawText(fonts.mono13, lvl.clock, colX + COL_W - clkW, y + 4.0f, theme::textMuted);
+
+    y += 48.0f;
+    DrawLineEx({colX, y}, {colX + COL_W, y}, 1.0f, theme::hairline);
+    y += 28.0f;
+
+    float chatH = transcript.draw(fonts, sprites, colX, y, COL_W);
+    float footerY = std::min(sh - 96.0f, y + chatH + 40.0f);
+
+    if (!transcript.isAllComplete()) {
+        float kw = drawKeycap(fonts.mono13, "Enter", colX, footerY + 8.0f);
+        drawText(fonts.ui13, "Далее", colX + kw + 8.0f, footerY + 10.0f, theme::textSecondary);
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            transcript.advance();
+        }
+    } else {
+        Rectangle startBtn = {colX, footerY, 184.0f, 36.0f};
+        if (drawButton(fonts.ui15, startBtn, "Начать смену", ButtonKind::Primary)) {
+            startShift(currentLevelIdx);
+            return;
+        }
+        drawKeycap(fonts.mono13, "Enter", startBtn.x + startBtn.width + 12.0f, startBtn.y + 9.0f);
+    }
+}
+
+void Game::updateDebrief(float dt) {
+    transcript.update(dt);
+
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) {
+        if (debriefSuccess && !transcript.isAllComplete()) {
+            transcript.advance();
+            return;
+        }
+        if (debriefSuccess) {
+            if (currentLevel().number >= CampaignProgress::LEVEL_COUNT) {
+                screen = Screen::Ending;
+            } else {
+                openBriefing(currentLevelIdx + 1);
+            }
+        } else {
+            startShift(currentLevelIdx);
+        }
+    }
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        screen = Screen::MainMenu;
+    }
+}
+
+void Game::drawDebrief() {
+    float sw = static_cast<float>(GetScreenWidth());
+    const LevelDef& lvl = currentLevel();
+
+    constexpr float COL_W = 640.0f;
+    float colX = std::round((sw - COL_W) * 0.5f);
+    float y = 56.0f;
+
+    std::string tapeLbl = "Смена " + std::to_string(lvl.number) + " · " + lvl.title;
+    drawTape(fonts.mono13, tapeLbl, colX, y);
+    y += 36.0f;
+
+    drawText(fonts.ui26s, debriefSuccess ? "Смена закрыта" : "Смена сорвана",
+             colX, y, debriefSuccess ? theme::textPrimary : theme::danger);
+    y += 40.0f;
+
+    if (!debriefSuccess) {
+        char failBuf[128];
+        std::snprintf(failBuf, sizeof(failBuf), "До Прода дошло %d DDoS при лимите %d.",
+                      world.ddosPenalties, lvl.maxPenalties);
+        drawText(fonts.ui15, failBuf, colX, y, theme::textSecondary);
+        y += 32.0f;
+    }
+
+    struct StatRow { const char* label; std::string val; Color col; };
+    std::vector<StatRow> stats = {
+        {"Время смены", formatTime(world.simTime), theme::textPrimary},
+        {"Доставлено пакетов", std::to_string(world.totalDelivered), theme::textPrimary},
+        {"Отражено DDoS", std::to_string(world.ddosBlocked), theme::textPrimary},
+        {"Штрафы DDoS", std::to_string(world.ddosPenalties),
+         world.ddosPenalties > 0 ? theme::danger : theme::textPrimary},
+        {"Потрачено", "$ " + std::to_string(world.spent), theme::textPrimary}
+    };
+
+    float statsH = 32.0f + stats.size() * 28.0f;
+    Rectangle statsCard = {colX, y, COL_W, statsH};
+    drawPanel(statsCard, theme::bg1);
+
+    float sy = statsCard.y + 16.0f;
+    for (const auto& st : stats) {
+        drawText(fonts.ui15, st.label, statsCard.x + 16.0f, sy, theme::textSecondary);
+        float vw = measureText(fonts.mono15, st.val);
+        drawText(fonts.mono15, st.val, statsCard.x + COL_W - 16.0f - vw, sy, st.col);
+        sy += 28.0f;
+    }
+    y += statsH + 28.0f;
+
+    if (debriefSuccess && !transcript.lines.empty()) {
+        float chatH = transcript.draw(fonts, sprites, colX, y, COL_W);
+        y += chatH + 32.0f;
+    }
+
+    float bx = colX;
+    if (debriefSuccess) {
+        bool isLast = (lvl.number >= CampaignProgress::LEVEL_COUNT);
+        const char* nextLbl = isLast ? "Дальше" : "Следующая смена";
+        float nw = isLast ? 140.0f : 200.0f;
+        if (drawButton(fonts.ui15, {bx, y, nw, 36.0f}, nextLbl, ButtonKind::Primary)) {
+            if (isLast) screen = Screen::Ending;
+            else openBriefing(currentLevelIdx + 1);
+            return;
+        }
+        bx += nw + 12.0f;
+
+        if (drawButton(fonts.ui15, {bx, y, 148.0f, 36.0f}, "Переиграть", ButtonKind::Secondary)) {
+            startShift(currentLevelIdx);
+            return;
+        }
+        bx += 160.0f;
+    } else {
+        if (drawButton(fonts.ui15, {bx, y, 220.0f, 36.0f}, "Попробовать ещё раз", ButtonKind::Primary)) {
+            startShift(currentLevelIdx);
+            return;
+        }
+        bx += 232.0f;
+    }
+
+    if (drawButton(fonts.ui15, {bx, y, 108.0f, 36.0f}, "В меню", ButtonKind::Ghost)) {
+        screen = Screen::MainMenu;
+    }
+}
+
+void Game::drawPauseModal() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+
+    DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
+
+    constexpr float MW = 320.0f;
+    constexpr float MH = 284.0f;
+    Rectangle m = {std::round((sw - MW) * 0.5f), std::round((sh - MH) * 0.5f), MW, MH};
+    drawPanel(m, theme::bg1);
+
+    float x = m.x + 24.0f;
+    float w = MW - 48.0f;
+    float y = m.y + 24.0f;
+
+    drawText(fonts.ui26s, "Пауза", x, y, theme::textPrimary);
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Продолжить", ButtonKind::Primary)) {
+        paused = false;
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Начать заново", ButtonKind::Secondary)) {
+        startShift(currentLevelIdx);
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Настройки", ButtonKind::Secondary)) {
+        showSettings = true;
+        return;
+    }
+    y += 48.0f;
+
+    if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Выйти в меню", ButtonKind::Ghost)) {
+        paused = false;
+        showSettings = false;
+        screen = Screen::MainMenu;
+    }
+}
+
+void Game::drawSettingsModal() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+
+    DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
+
+    constexpr float MW = 440.0f;
+    constexpr float MH = 324.0f;
+    Rectangle m = {std::round((sw - MW) * 0.5f), std::round((sh - MH) * 0.5f), MW, MH};
+    drawPanel(m, theme::bg1);
+
+    float x = m.x + 24.0f;
+    float w = MW - 48.0f;
+    float y = m.y + 24.0f;
+    Vector2 mouse = GetMousePosition();
+
+    drawText(fonts.ui26s, "Настройки", x, y, theme::textPrimary);
+    y += 48.0f;
+
+    drawText(fonts.ui13, "Громкость звука", x, y, theme::textMuted);
+    char volBuf[24];
+    if (settings.muted) {
+        std::snprintf(volBuf, sizeof(volBuf), "выкл");
+    } else {
+        std::snprintf(volBuf, sizeof(volBuf), "%d%%", static_cast<int>(std::round(settings.volume * 100.0f)));
+    }
+    float vw = measureText(fonts.mono13, volBuf);
+    drawText(fonts.mono13, volBuf, x + w - vw, y, settings.muted ? theme::textMuted : theme::textPrimary);
+    y += 22.0f;
+
+    Rectangle sliderHit = {x, y, w, 24.0f};
+    Rectangle track = {x, y + 10.0f, w, 4.0f};
+    if (CheckCollisionPointRec(mouse, sliderHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        draggingVolume = true;
+    }
+    if (draggingVolume) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            float ratio = std::clamp((mouse.x - track.x) / track.width, 0.0f, 1.0f);
+            // Шаг 5% для аккуратных круглых значений
+            ratio = std::round(ratio * 20.0f) / 20.0f;
+            if (std::abs(ratio - settings.volume) > 0.001f || settings.muted) {
+                settings.volume = ratio;
+                settings.muted = (ratio <= 0.001f);
+                applyAudioSettings(settings, sounds);
+            }
+        } else {
+            draggingVolume = false;
+            settings.save();
+            sounds.playPlace();
+        }
+    }
+
+    float shownRatio = settings.muted ? 0.0f : settings.volume;
+    DrawRectangleRec(track, theme::bg3);
+    if (shownRatio > 0.0f) {
+        DrawRectangleRec({track.x, track.y, track.width * shownRatio, track.height}, theme::accent);
+    }
+    float handleX = std::round(track.x + track.width * shownRatio - 5.0f);
+    Rectangle handle = {std::clamp(handleX, track.x, track.x + track.width - 10.0f), y + 4.0f, 10.0f, 16.0f};
+    DrawRectangleRec(handle, settings.muted ? theme::textMuted : theme::textPrimary);
+    y += 34.0f;
+
+    drawText(fonts.ui13, "Звук", x, y + 8.0f, theme::textSecondary);
+    constexpr float TOG_W = 64.0f;
+    Rectangle togGroup = {x + w - TOG_W * 2.0f, y, TOG_W * 2.0f, 32.0f};
+    DrawRectangleRec(togGroup, theme::bg2);
+    DrawRectangleLinesEx(togGroup, 1.0f, theme::hairline);
+    const char* togLabels[2] = {"Вкл", "Выкл"};
+    for (int i = 0; i < 2; ++i) {
+        Rectangle sr = {togGroup.x + i * TOG_W, togGroup.y, TOG_W, 32.0f};
+        bool active = (i == 0) ? !settings.muted : settings.muted;
+        bool hov = CheckCollisionPointRec(mouse, sr);
+        if (active) DrawRectangleRec(sr, theme::bg3);
+        else if (hov) DrawRectangleRec(sr, ColorAlpha(theme::bg3, 0.55f));
+        float lw = measureText(fonts.ui13, togLabels[i]);
+        drawText(fonts.ui13, togLabels[i], sr.x + (TOG_W - lw) * 0.5f, sr.y + 9.0f,
+                 active ? theme::accent : (hov ? theme::textPrimary : theme::textSecondary));
+        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            settings.muted = (i == 1);
+            if (!settings.muted && settings.volume <= 0.01f) settings.volume = 0.5f;
+            applyAudioSettings(settings, sounds);
+            settings.save();
+            if (!settings.muted) sounds.playPlace();
+        }
+    }
+    y += 52.0f;
+
+    drawText(fonts.ui13, "Режим экрана", x, y, theme::textMuted);
+    y += 22.0f;
+
+    const char* modeLabels[3] = {"Оконный", "Без рамок", "Полный экран"};
+    float segW = std::floor(w / 3.0f);
+    Rectangle modeGroup = {x, y, segW * 3.0f, 36.0f};
+    DrawRectangleRec(modeGroup, theme::bg2);
+    DrawRectangleLinesEx(modeGroup, 1.0f, theme::hairline);
+
+    for (int i = 0; i < 3; ++i) {
+        DisplayMode dm = static_cast<DisplayMode>(i);
+        Rectangle sr = {modeGroup.x + i * segW, modeGroup.y, segW, 36.0f};
+        bool active = (settings.displayMode == dm);
+        bool hov = CheckCollisionPointRec(mouse, sr);
+        if (active) {
+            DrawRectangleRec(sr, theme::bg3);
+            DrawRectangleRec({sr.x, sr.y + sr.height - 2.0f, sr.width, 2.0f}, theme::accent);
+        } else if (hov) {
+            DrawRectangleRec(sr, ColorAlpha(theme::bg3, 0.55f));
+        }
+        float lw = measureText(fonts.ui13, modeLabels[i]);
+        drawText(fonts.ui13, modeLabels[i], sr.x + (segW - lw) * 0.5f, sr.y + 11.0f,
+                 active ? theme::textPrimary : (hov ? theme::textPrimary : theme::textSecondary));
+        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && settings.displayMode != dm) {
+            settings.displayMode = dm;
+            applyDisplayMode(dm);
+            settings.save();
+            camera.offset = {GetScreenWidth() * 0.5f, TOP_BAR_H + (GetScreenHeight() - TOP_BAR_H - HOTBAR_H) * 0.5f};
+            sounds.playPlace();
+        }
+    }
+
+    float footY = m.y + m.height - 24.0f - 36.0f;
+    Rectangle doneBtn = {x, footY, 136.0f, 36.0f};
+    if (drawButton(fonts.ui15, doneBtn, "Готово", ButtonKind::Primary)) {
+        showSettings = false;
+        draggingVolume = false;
+        settings.save();
+        return;
+    }
+    drawKeycap(fonts.mono13, "Esc", doneBtn.x + doneBtn.width + 12.0f, doneBtn.y + 8.0f);
+}
+
+void Game::updateEnding(float dt) {
+    (void)dt;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_ESCAPE)) {
+        screen = Screen::MainMenu;
+    }
+}
+
+void Game::drawEnding() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+
+    constexpr float COL_W = 560.0f;
+    float colX = std::round((sw - COL_W) * 0.5f);
+
+    const auto& lines = endingLines();
+    float blockH = 28.0f + 32.0f + lines.size() * 36.0f + 24.0f + 24.0f + 32.0f + 36.0f;
+    float y = std::round((sh - blockH) * 0.5f);
+
+    drawTape(fonts.mono13, "Смена 8 · 08:00", colX, y);
+    y += 48.0f;
+
+    for (const char* line : lines) {
+        drawText(fonts.ui18, line, colX, y, theme::textPrimary);
+        y += 36.0f;
+    }
+
+    y += 16.0f;
+    drawText(fonts.ui15, "Спасибо за смены", colX, y, theme::textSecondary);
+    y += 44.0f;
+
+    if (drawButton(fonts.ui15, {colX, y, 160.0f, 36.0f}, "В меню", ButtonKind::Primary)) {
+        screen = Screen::MainMenu;
+    }
+}
+
+}
