@@ -22,11 +22,34 @@ void Game::updateMainMenu(float dt) {
         simAccumulator -= FIXED_DT;
     }
 
+    menuSceneTimer += dt;
+    if (menuFadeDir == 0) {
+        bool nextReq = (menuSceneTimer >= MENU_SCENE_DURATION) ||
+                       (!showSettings && IsKeyPressed(KEY_TAB));
+        if (nextReq) {
+            menuNextSceneIdx = (menuSceneIdx + 1) % MENU_SCENE_COUNT;
+            menuFadeDir = 1;
+        }
+    } else if (menuFadeDir > 0) {
+        menuFadeAlpha = std::min(1.0f, menuFadeAlpha + dt / MENU_FADE_DURATION);
+        if (menuFadeAlpha >= 1.0f) {
+            loadMenuScene(menuNextSceneIdx);
+            menuFadeDir = -1;
+        }
+    } else {
+        menuFadeAlpha = std::max(0.0f, menuFadeAlpha - dt / MENU_FADE_DURATION);
+        if (menuFadeAlpha <= 0.0f) {
+            menuFadeDir = 0;
+        }
+    }
+
     float sw = static_cast<float>(GetScreenWidth());
     float sh = static_cast<float>(GetScreenHeight());
     menuCamera.offset = {440.0f + (sw - 440.0f) * 0.5f, sh * 0.5f};
     menuCamera.zoom = 2.0f;
-    menuCamera.target = {22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
+    float driftX = std::sin(menuSceneTimer * 0.25f) * 14.0f;
+    float driftY = std::cos(menuSceneTimer * 0.20f) * 8.0f;
+    menuCamera.target = {menuBaseTarget.x + driftX, menuBaseTarget.y + driftY};
 
     if (showSettings) {
         if (IsKeyPressed(KEY_ESCAPE)) {
@@ -43,6 +66,7 @@ void Game::updateMainMenu(float dt) {
 }
 
 void Game::drawMainMenu() {
+    float sw = static_cast<float>(GetScreenWidth());
     float sh = static_cast<float>(GetScreenHeight());
 
     BeginMode2D(menuCamera);
@@ -50,6 +74,24 @@ void Game::drawMainMenu() {
     EndMode2D();
 
     constexpr float PANEL_W = 440.0f;
+    if (menuFadeAlpha > 0.001f) {
+        DrawRectangleRec({PANEL_W, 0.0f, sw - PANEL_W, sh}, ColorAlpha(theme::bg0, menuFadeAlpha));
+    }
+
+    char sceneBuf[96];
+    std::snprintf(sceneBuf, sizeof(sceneBuf), "%02d / %02d · %s",
+                  menuSceneIdx + 1, MENU_SCENE_COUNT, menuSceneTitle(menuSceneIdx));
+    float capW = measureText(fonts.mono13, sceneBuf);
+    Rectangle capHit = {sw - 24.0f - capW - 8.0f, sh - 32.0f, capW + 16.0f, 24.0f};
+    bool capHover = !showSettings && CheckCollisionPointRec(GetMousePosition(), capHit);
+    Color capCol = ColorAlpha(capHover ? theme::textSecondary : theme::textMuted,
+                              std::clamp(1.0f - menuFadeAlpha, 0.0f, 1.0f));
+    drawText(fonts.mono13, sceneBuf, sw - 24.0f - capW, sh - 28.0f, capCol);
+    if (capHover && menuFadeDir == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        menuNextSceneIdx = (menuSceneIdx + 1) % MENU_SCENE_COUNT;
+        menuFadeDir = 1;
+    }
+
     DrawRectangleRec({0.0f, 0.0f, PANEL_W, sh}, ColorAlpha(theme::bg0, 235.0f / 255.0f));
     DrawLineEx({PANEL_W, 0.0f}, {PANEL_W, sh}, 1.0f, theme::hairline);
 

@@ -59,6 +59,17 @@ public:
     Camera2D menuCamera{};
     int zoomIndex = 2;
 
+    static constexpr int MENU_SCENE_COUNT = 4;
+    static constexpr float MENU_SCENE_DURATION = 14.0f;
+    static constexpr float MENU_FADE_DURATION = 0.6f;
+
+    int menuSceneIdx = 0;
+    int menuNextSceneIdx = 0;
+    float menuSceneTimer = 0.0f;
+    float menuFadeAlpha = 0.0f;
+    int menuFadeDir = 0; // 0 — показ, +1 — затухание, -1 — появление
+    Vector2 menuBaseTarget{22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
+
     BuildingType selectedBuilding = BuildingType::None;
     Dir selectedDir = Dir::East;
     bool isDraggingBuild = false;
@@ -116,7 +127,8 @@ private:
     void queueScreen(Screen scr);
     void applyPendingUiAction();
 
-    void initMenuShowcase();
+    void loadMenuScene(int sceneIdx);
+    static const char* menuSceneTitle(int sceneIdx);
     void fitCameraToWorld();
 
     Rectangle getObjectivesRect() const;

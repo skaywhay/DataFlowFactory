@@ -65,7 +65,9 @@ void Game::init(bool loadSavedProgress) {
     }
     applyAudioSettings(settings, sounds);
     selectedLevelIdx = std::clamp(progress.nextShiftToPlay() - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
-    initMenuShowcase();
+    menuFadeAlpha = 0.0f;
+    menuFadeDir = 0;
+    loadMenuScene(0);
     screen = Screen::MainMenu;
 }
 
@@ -75,11 +77,23 @@ void Game::shutdown() {
     fonts.unload();
 }
 
-void Game::initMenuShowcase() {
+const char* Game::menuSceneTitle(int sceneIdx) {
+    switch (((sceneIdx % MENU_SCENE_COUNT) + MENU_SCENE_COUNT) % MENU_SCENE_COUNT) {
+        case 0: return "Дежурная смена";
+        case 1: return "Оборона от «Роя»";
+        case 2: return "Магистральный узел";
+        case 3: return "ИИ-кластер";
+    }
+    return "";
+}
+
+void Game::loadMenuScene(int sceneIdx) {
+    menuSceneIdx = ((sceneIdx % MENU_SCENE_COUNT) + MENU_SCENE_COUNT) % MENU_SCENE_COUNT;
+    menuSceneTimer = 0.0f;
+
     menuWorld.resetEmpty(40, 24);
     menuWorld.allowAllBuildings();
     menuWorld.money = 9999;
-    menuWorld.ddosEvery = 4;
 
     for (int x = 0; x < menuWorld.width; ++x) {
         menuWorld.at(x, 0).ground = TileGround::Wall;
@@ -90,56 +104,237 @@ void Game::initMenuShowcase() {
         menuWorld.at(menuWorld.width - 1, y).ground = TileGround::Wall;
     }
 
-    for (int dy = 0; dy < 3; ++dy) {
-        for (int dx = 0; dx < 3; ++dx) {
-            menuWorld.at(15 + dx, 10 + dy).ground = TileGround::IspNode;
+    auto paintRect = [&](int x0, int y0, int w, int h, TileGround g) {
+        for (int dy = 0; dy < h; ++dy) {
+            for (int dx = 0; dx < w; ++dx) {
+                menuWorld.at(x0 + dx, y0 + dy).ground = g;
+            }
         }
-    }
-    for (int dy = 0; dy < 2; ++dy) {
-        for (int dx = 0; dx < 2; ++dx) {
-            menuWorld.at(16 + dx, 16 + dy).ground = TileGround::ArchiveNode;
+    };
+
+    if (menuSceneIdx == 0) {
+        menuWorld.ddosEvery = 4;
+        paintRect(15, 10, 3, 3, TileGround::IspNode);
+        paintRect(16, 16, 2, 2, TileGround::ArchiveNode);
+
+        menuWorld.placeBuilding(15, 7, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(17, 7, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(17, 11, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(18, 11, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(19, 11, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(20, 11, BuildingType::Firewall, Dir::East, true);
+        menuWorld.placeBuilding(21, 11, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(22, 11, BuildingType::Parser, Dir::East, true);
+        menuWorld.placeBuilding(23, 11, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(24, 11, BuildingType::Splitter, Dir::East, true);
+        menuWorld.placeBuilding(24, 10, BuildingType::Cable, Dir::North, true);
+        menuWorld.placeBuilding(24, 9, BuildingType::ResearchLab, Dir::North, true);
+        menuWorld.placeBuilding(25, 11, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(26, 11, BuildingType::Bridge, Dir::East, true);
+        menuWorld.placeBuilding(27, 11, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 11, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(29, 11, BuildingType::ProdGateway, Dir::North, true);
+
+        menuWorld.placeBuilding(17, 16, BuildingType::Ingress, Dir::East, true);
+        for (int x = 18; x <= 21; ++x) menuWorld.placeBuilding(x, 16, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(22, 16, BuildingType::Database, Dir::East, true);
+        menuWorld.placeBuilding(22, 14, BuildingType::Cooler, Dir::North, true);
+        for (int x = 23; x <= 25; ++x) menuWorld.placeBuilding(x, 16, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(26, 16, BuildingType::Cable, Dir::North, true);
+        for (int y = 15; y >= 12; --y) menuWorld.placeBuilding(26, y, BuildingType::Cable, Dir::North, true);
+        for (int y = 10; y >= 8; --y) menuWorld.placeBuilding(26, y, BuildingType::Cable, Dir::North, true);
+        menuWorld.placeBuilding(26, 7, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(27, 7, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(28, 7, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(29, 7, BuildingType::ProdGateway, Dir::North, true);
+
+        menuBaseTarget = {22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
+    } else if (menuSceneIdx == 1) {
+        menuWorld.ddosEvery = 2;
+        paintRect(15, 9, 2, 7, TileGround::IspNode);
+        paintRect(20, 6, 1, 3, TileGround::Wall);
+        paintRect(20, 16, 1, 3, TileGround::Wall);
+
+        menuWorld.placeBuilding(16, 7, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(18, 7, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(22, 7, BuildingType::PowerUnit, Dir::North, true);
+
+        for (int row : {9, 12, 15}) {
+            menuWorld.placeBuilding(16, row, BuildingType::Ingress, Dir::East, true);
+            menuWorld.placeBuilding(17, row, BuildingType::Cable, Dir::East, true);
+            menuWorld.placeBuilding(18, row, BuildingType::Cable, Dir::East, true);
+            menuWorld.placeBuilding(19, row, BuildingType::Firewall, Dir::East, true);
+            menuWorld.placeBuilding(20, row, BuildingType::Cable, Dir::East, true);
+            menuWorld.placeBuilding(21, row, BuildingType::Cable, Dir::East, true);
         }
+        for (int y = 9; y <= 11; ++y) menuWorld.placeBuilding(22, y, BuildingType::Cable, Dir::South, true);
+        for (int y = 15; y >= 13; --y) menuWorld.placeBuilding(22, y, BuildingType::Cable, Dir::North, true);
+
+        menuWorld.placeBuilding(22, 12, BuildingType::Merger, Dir::East, true);
+        menuWorld.placeBuilding(23, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(24, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(25, 12, BuildingType::Splitter, Dir::East, true);
+
+        menuWorld.placeBuilding(25, 11, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(25, 10, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(25, 9, BuildingType::Parser, Dir::East, true);
+        menuWorld.placeBuilding(26, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 9, BuildingType::ProdGateway, Dir::North, true);
+
+        menuWorld.placeBuilding(26, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 12, BuildingType::Crypto, Dir::East, true);
+        menuWorld.placeBuilding(27, 10, BuildingType::Cooler, Dir::North, true);
+        menuWorld.placeBuilding(28, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(29, 12, BuildingType::ProdGateway, Dir::North, true);
+
+        menuWorld.placeBuilding(25, 13, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(25, 14, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(25, 15, BuildingType::Parser, Dir::East, true);
+        menuWorld.placeBuilding(26, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 15, BuildingType::ProdGateway, Dir::North, true);
+
+        menuBaseTarget = {22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
+    } else if (menuSceneIdx == 2) {
+        menuWorld.ddosEvery = 0;
+        paintRect(15, 8, 2, 2, TileGround::ArchiveNode);
+        paintRect(15, 15, 2, 2, TileGround::ArchiveNode);
+        paintRect(22, 6, 1, 6, TileGround::Wall);
+        paintRect(22, 13, 1, 6, TileGround::Wall);
+
+        menuWorld.placeBuilding(18, 6, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(20, 6, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(24, 6, BuildingType::PowerUnit, Dir::North, true);
+
+        menuWorld.placeBuilding(16, 8, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 8, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 8, BuildingType::Database, Dir::East, true);
+        menuWorld.placeBuilding(18, 10, BuildingType::Cooler, Dir::North, true);
+        menuWorld.placeBuilding(19, 8, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(20, 8, BuildingType::Fiber, Dir::East, true);
+        for (int y = 8; y <= 11; ++y) menuWorld.placeBuilding(21, y, BuildingType::Fiber, Dir::South, true);
+
+        menuWorld.placeBuilding(16, 15, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(18, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(19, 15, BuildingType::Bridge, Dir::North, true);
+        menuWorld.placeBuilding(20, 15, BuildingType::Fiber, Dir::East, true);
+        for (int y = 15; y >= 13; --y) menuWorld.placeBuilding(21, y, BuildingType::Fiber, Dir::North, true);
+
+        menuWorld.placeBuilding(16, 16, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 16, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 16, BuildingType::Database, Dir::East, true);
+        menuWorld.placeBuilding(18, 14, BuildingType::Cooler, Dir::North, true);
+        menuWorld.placeBuilding(19, 16, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(19, 14, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(19, 13, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(19, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(20, 12, BuildingType::Fiber, Dir::East, true);
+
+        menuWorld.placeBuilding(21, 12, BuildingType::Merger, Dir::East, true);
+        for (int x = 22; x <= 24; ++x) menuWorld.placeBuilding(x, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(25, 12, BuildingType::Splitter, Dir::East, true);
+
+        menuWorld.placeBuilding(25, 11, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(25, 10, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(25, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(26, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 9, BuildingType::ProdGateway, Dir::North, true);
+
+        menuWorld.placeBuilding(26, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 12, BuildingType::ProdGateway, Dir::North, true);
+
+        menuWorld.placeBuilding(25, 13, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(25, 14, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(25, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(26, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(27, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 15, BuildingType::ProdGateway, Dir::North, true);
+
+        menuBaseTarget = {22.0f * TILE_SIZE, 12.0f * TILE_SIZE};
+    } else {
+        menuWorld.ddosEvery = 4;
+        paintRect(15, 8, 2, 2, TileGround::IspNode);
+        paintRect(15, 15, 2, 2, TileGround::ArchiveNode);
+
+        menuWorld.placeBuilding(18, 6, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(20, 6, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(22, 6, BuildingType::PowerUnit, Dir::North, true);
+        menuWorld.placeBuilding(24, 6, BuildingType::PowerUnit, Dir::North, true);
+
+        menuWorld.placeBuilding(16, 8, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 8, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 8, BuildingType::Firewall, Dir::East, true);
+        menuWorld.placeBuilding(19, 8, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(20, 8, BuildingType::Crypto, Dir::East, true);
+        for (int x = 21; x <= 23; ++x) menuWorld.placeBuilding(x, 8, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(24, 8, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(24, 9, BuildingType::Fiber, Dir::South, true);
+
+        menuWorld.placeBuilding(16, 9, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 9, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 9, BuildingType::Firewall, Dir::East, true);
+        menuWorld.placeBuilding(19, 9, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(20, 9, BuildingType::Crypto, Dir::East, true);
+        menuWorld.placeBuilding(21, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(22, 9, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(23, 9, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(23, 10, BuildingType::Bridge, Dir::North, true);
+        for (int y = 11; y <= 13; ++y) menuWorld.placeBuilding(23, y, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(23, 14, BuildingType::Fiber, Dir::East, true);
+
+        menuWorld.placeBuilding(16, 15, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 15, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 15, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(19, 15, BuildingType::Database, Dir::East, true);
+        menuWorld.placeBuilding(20, 15, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(21, 15, BuildingType::Fiber, Dir::East, true);
+        for (int y = 15; y >= 11; --y) menuWorld.placeBuilding(22, y, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(22, 10, BuildingType::Fiber, Dir::East, true);
+
+        menuWorld.placeBuilding(16, 16, BuildingType::Ingress, Dir::East, true);
+        menuWorld.placeBuilding(17, 16, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(18, 16, BuildingType::Cable, Dir::East, true);
+        menuWorld.placeBuilding(19, 16, BuildingType::Database, Dir::East, true);
+        for (int x = 20; x <= 23; ++x) menuWorld.placeBuilding(x, 16, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(24, 16, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(24, 15, BuildingType::Fiber, Dir::North, true);
+
+        menuWorld.placeBuilding(20, 10, BuildingType::Cooler, Dir::North, true);
+        menuWorld.placeBuilding(19, 17, BuildingType::Cooler, Dir::North, true);
+        menuWorld.placeBuilding(24, 12, BuildingType::Cooler, Dir::North, true);
+
+        menuWorld.placeBuilding(24, 10, BuildingType::AiCluster, Dir::East, true);
+        menuWorld.placeBuilding(24, 14, BuildingType::AiCluster, Dir::East, true);
+
+        menuWorld.placeBuilding(25, 10, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(26, 10, BuildingType::Fiber, Dir::South, true);
+        menuWorld.placeBuilding(26, 11, BuildingType::Fiber, Dir::South, true);
+
+        menuWorld.placeBuilding(25, 14, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(26, 14, BuildingType::Fiber, Dir::North, true);
+        menuWorld.placeBuilding(26, 13, BuildingType::Fiber, Dir::North, true);
+
+        menuWorld.placeBuilding(26, 12, BuildingType::Merger, Dir::East, true);
+        menuWorld.placeBuilding(27, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(28, 12, BuildingType::Fiber, Dir::East, true);
+        menuWorld.placeBuilding(29, 12, BuildingType::ProdGateway, Dir::North, true);
+
+        menuBaseTarget = {22.5f * TILE_SIZE, 12.0f * TILE_SIZE};
     }
-
-    menuWorld.placeBuilding(15, 7, BuildingType::PowerUnit, Dir::North, true);
-    menuWorld.placeBuilding(17, 7, BuildingType::PowerUnit, Dir::North, true);
-    menuWorld.placeBuilding(17, 11, BuildingType::Ingress, Dir::East, true);
-    menuWorld.placeBuilding(18, 11, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(19, 11, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(20, 11, BuildingType::Firewall, Dir::East, true);
-    menuWorld.placeBuilding(21, 11, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(22, 11, BuildingType::Parser, Dir::East, true);
-    menuWorld.placeBuilding(23, 11, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(24, 11, BuildingType::Splitter, Dir::East, true);
-    menuWorld.placeBuilding(24, 10, BuildingType::Cable, Dir::North, true);
-    menuWorld.placeBuilding(24, 9, BuildingType::ResearchLab, Dir::North, true);
-    menuWorld.placeBuilding(25, 11, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(26, 11, BuildingType::Bridge, Dir::East, true);
-    menuWorld.placeBuilding(27, 11, BuildingType::Fiber, Dir::East, true);
-    menuWorld.placeBuilding(28, 11, BuildingType::Fiber, Dir::East, true);
-    menuWorld.placeBuilding(29, 11, BuildingType::ProdGateway, Dir::North, true);
-
-    menuWorld.placeBuilding(17, 16, BuildingType::Ingress, Dir::East, true);
-    for (int x = 18; x <= 21; ++x) menuWorld.placeBuilding(x, 16, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(22, 16, BuildingType::Database, Dir::East, true);
-    menuWorld.placeBuilding(22, 14, BuildingType::Cooler, Dir::North, true);
-    for (int x = 23; x <= 25; ++x) menuWorld.placeBuilding(x, 16, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(26, 16, BuildingType::Cable, Dir::North, true);
-    for (int y = 15; y >= 12; --y) menuWorld.placeBuilding(26, y, BuildingType::Cable, Dir::North, true);
-    for (int y = 10; y >= 8; --y) menuWorld.placeBuilding(26, y, BuildingType::Cable, Dir::North, true);
-    menuWorld.placeBuilding(26, 7, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(27, 7, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(28, 7, BuildingType::Cable, Dir::East, true);
-    menuWorld.placeBuilding(29, 7, BuildingType::ProdGateway, Dir::North, true);
 
     // Прокручиваем симуляцию вперёд, чтобы пакеты двигались с первого кадра
     for (int i = 0; i < 60 * 14; ++i) {
         menuWorld.step(1.0f / 60.0f);
     }
+    menuWorld.popups.clear();
 
     menuCamera.zoom = 2.0f;
     menuCamera.rotation = 0.0f;
-    menuCamera.target = {20.5f * TILE_SIZE, 12.5f * TILE_SIZE};
+    menuCamera.target = menuBaseTarget;
 }
 
 void Game::fitCameraToWorld() {
