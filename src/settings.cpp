@@ -1,8 +1,11 @@
 #include "settings.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <raylib.h>
+#include "win_console.hpp"
 
 namespace df {
 
@@ -11,13 +14,10 @@ namespace {
 constexpr int DEFAULT_WIN_W = 1440;
 constexpr int DEFAULT_WIN_H = 900;
 
-std::string resolveSettingsPath(const std::string& path) {
-    if (!path.empty()) return path;
-    const char* appDir = GetApplicationDirectory();
-    if (appDir && appDir[0] != '\0') {
-        return std::string(appDir) + "settings.dat";
-    }
-    return "settings.dat";
+std::filesystem::path resolveSettingsPath(const std::string& path) {
+    if (!path.empty()) return std::filesystem::path(path);
+    auto dir = getAppDirectory();
+    return dir.empty() ? std::filesystem::path(L"settings.dat") : (dir / L"settings.dat");
 }
 
 void centerWindowOnCurrentMonitor(int w, int h) {
@@ -47,8 +47,7 @@ bool GameSettings::load(const std::string& path) {
     float vol = 0.8f;
     int muteInt = 0;
     int modeInt = 0;
-    in >> vol >> muteInt >> modeInt;
-    if (!in) return false;
+    if (!(in >> vol >> muteInt >> modeInt) || !std::isfinite(vol)) return false;
 
     volume = std::clamp(vol, 0.0f, 1.0f);
     muted = (muteInt != 0);

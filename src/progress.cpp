@@ -1,21 +1,20 @@
 #include "progress.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <string>
-#include <raylib.h>
+#include "win_console.hpp"
 
 namespace df {
 
 namespace {
 
-std::string resolveProgressPath(const std::string& path) {
-    if (!path.empty()) return path;
-    const char* appDir = GetApplicationDirectory();
-    if (appDir && appDir[0] != '\0') {
-        return std::string(appDir) + "progress.dat";
-    }
-    return "progress.dat";
+std::filesystem::path resolveProgressPath(const std::string& path) {
+    if (!path.empty()) return std::filesystem::path(path);
+    auto dir = getAppDirectory();
+    return dir.empty() ? std::filesystem::path(L"progress.dat") : (dir / L"progress.dat");
 }
 
 }
@@ -70,7 +69,7 @@ bool CampaignProgress::load(const std::string& path) {
     }
     for (size_t i = 0; i < LEVEL_COUNT; ++i) {
         float bt = 0.0f;
-        if (!(in >> bt)) return false;
+        if (!(in >> bt) || !std::isfinite(bt)) return false;
         tmp.bestTime[i] = std::max(0.0f, bt);
     }
 

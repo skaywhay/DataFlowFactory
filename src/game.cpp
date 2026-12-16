@@ -713,15 +713,22 @@ void Game::handlePlayingBuild(bool uiCaptures) {
                     else if (stepY == 1) dragDir = Dir::South;
                     else if (stepY == -1) dragDir = Dir::North;
 
-                    selectedDir = dragDir;
-                    if (world.inBounds(cx, cy) &&
-                        isBeltLike(world.at(cx, cy).type) &&
-                        !world.at(cx, cy).locked) {
-                        world.at(cx, cy).dir = dragDir;
+                    int nx = cx + stepX;
+                    int ny = cy + stepY;
+                    bool nextIsWall = !world.inBounds(nx, ny) ||
+                                      world.at(nx, ny).ground == TileGround::Wall;
+
+                    if (!nextIsWall) {
+                        selectedDir = dragDir;
+                        if (world.inBounds(cx, cy) &&
+                            isBeltLike(world.at(cx, cy).type) &&
+                            !world.at(cx, cy).locked) {
+                            world.at(cx, cy).dir = dragDir;
+                        }
                     }
 
-                    cx += stepX;
-                    cy += stepY;
+                    cx = nx;
+                    cy = ny;
                     if (world.inBounds(cx, cy) && world.canPlace(cx, cy, selectedBuilding)) {
                         if (world.placeBuilding(cx, cy, selectedBuilding, selectedDir)) {
                             sounds.playPlace();
@@ -832,6 +839,10 @@ void Game::update(float frameDt) {
         case Screen::Playing:
             break;
     }
+
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+    camera.offset = {sw * 0.5f, TOP_BAR_H + (sh - TOP_BAR_H - HOTBAR_H) * 0.5f};
 
     bool uiCaptures = isMouseOverHud(GetMousePosition());
     handlePlayingHotkeys();
@@ -1113,8 +1124,8 @@ void Game::render() {
             if (!isMouseOverHud(GetMousePosition())) {
                 drawInspectorCard(hx, hy);
             }
-            drawBottomHotbar();
             drawLiveChat();
+            drawBottomHotbar();
             drawToast();
             if (showSettings) {
                 drawSettingsModal();

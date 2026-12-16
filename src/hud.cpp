@@ -225,6 +225,14 @@ void Game::drawInspectorCard(int hx, int hy) {
         } else if (t.outputItem != PacketType::None) {
             status = "Выход заблокирован";
             statusCol = theme::accent;
+        } else if (isBeltLike(t.type) &&
+                   (t.slotIn.item != PacketType::None || t.slotOut.item != PacketType::None)) {
+            status = "Передача";
+            statusCol = theme::success;
+        } else if (t.type == BuildingType::Bridge &&
+                   (t.bridgeH.item != PacketType::None || t.bridgeV.item != PacketType::None)) {
+            status = "Передача";
+            statusCol = theme::success;
         } else if (t.activeThisTick) {
             status = "Работает";
             statusCol = theme::success;

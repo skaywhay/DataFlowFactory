@@ -173,11 +173,14 @@ Rectangle LiveChatBox::computeRect(const Fonts& fonts, float x, float bottomY, f
 
     // Считаем высоту полного текста заранее, чтобы панель не прыгала при печати
     float innerW = width - 32.0f - ((speaker == Speaker::System) ? 0.0f : 64.0f);
-    const Font& bodyFont = (speaker == Speaker::Roy) ? fonts.mono15 : fonts.ui15;
+    const Font& bodyFont = (speaker == Speaker::System) ? fonts.mono13
+                         : (speaker == Speaker::Roy) ? fonts.mono15
+                         : fonts.ui15;
+    float lineGap = (speaker == Speaker::System) ? 4.0f : 5.0f;
     float estH = 0.0f;
     {
         float sz = static_cast<float>(bodyFont.baseSize);
-        float step = sz + 5.0f;
+        float step = sz + lineGap;
         size_t pos = 0;
         std::string line;
         int lineCount = 1;

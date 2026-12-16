@@ -87,6 +87,10 @@ bool World::canPlace(int x, int y, BuildingType bt, std::string* reasonOut) cons
             return true; // поворот уже стоящего здания бесплатен
         }
         if (isBeltLike(t.type) && isBeltLike(bt)) {
+            if (t.type == BuildingType::Fiber && bt == BuildingType::Cable) {
+                if (reasonOut) *reasonOut = "Клетка занята";
+                return false;
+            }
             int diff = bm.cost - buildingMeta(t.type).cost;
             if (diff > 0 && money < diff) {
                 if (reasonOut) *reasonOut = "Недостаточно бюджета";
@@ -124,6 +128,9 @@ bool World::placeBuilding(int x, int y, BuildingType bt, Dir d, bool freePlaceme
     }
 
     if (isBeltLike(t.type) && isBeltLike(bt)) {
+        if (!freePlacement && t.type == BuildingType::Fiber && bt == BuildingType::Cable) {
+            return false;
+        }
         if (!freePlacement) {
             int diff = bm.cost - buildingMeta(t.type).cost;
             if (diff > 0 && money < diff) return false;
@@ -173,15 +180,22 @@ int World::getBeltVisualBend(int x, int y) const {
     auto feedsUs = [&](Dir side) -> bool {
         int nx = x + dirDx(side);
         int ny = y + dirDy(side);
-        if (!inBounds(nx, ny)) return false;
-        const Tile& n = at(nx, ny);
-        if (n.type == BuildingType::None) return false;
-        if (n.type == BuildingType::Bridge) return true;
-        if (n.type == BuildingType::Splitter) {
-            return side != n.dir;
-        }
-        if (buildingMeta(n.type).rotatable) {
-            return n.dir == oppositeDir(side);
+        for (int hops = 0; hops < 4; ++hops) {
+            if (!inBounds(nx, ny)) return false;
+            const Tile& n = at(nx, ny);
+            if (n.type == BuildingType::None) return false;
+            if (n.type == BuildingType::Bridge) {
+                nx += dirDx(side);
+                ny += dirDy(side);
+                continue;
+            }
+            if (n.type == BuildingType::Splitter) {
+                return side != n.dir;
+            }
+            if (buildingMeta(n.type).rotatable) {
+                return n.dir == oppositeDir(side);
+            }
+            return false;
         }
         return false;
     };
@@ -375,7 +389,7 @@ void World::updatePowerAndCooling(float dt) {
                         int ny = y + dy;
                         if (!inBounds(nx, ny)) continue;
                         Tile& target = at(nx, ny);
-                        if (target.type != BuildingType::None && target.type != BuildingType::Cooler) {
+                        if (target.type != BuildingType::None && buildingMeta(target.type).heatPerSec > 0.0f) {
                             target.cooledThisTick = true;
                             target.temperature = std::max(18.0f, target.temperature - 22.0f * powerRatio * dt);
                         }
@@ -403,7 +417,7 @@ void World::updatePowerAndCooling(float dt) {
             }
         }
 
-        if (t.temperature <= 30.0f && t.cooledThisTick) {
+        if (bm.heatPerSec > 0.0f && t.temperature <= 30.0f && t.cooledThisTick) {
             t.thermalEff = 1.12f;
         } else if (t.temperature <= 75.0f) {
             t.thermalEff = 1.0f;

@@ -333,7 +333,7 @@ Image makeBuildingSprite(BuildingType type, int frame) {
         case BuildingType::Crypto: {
             drawRackChassis(img, {46, 39, 58, 255}, {72, 62, 92, 255}, {14, 16, 19, 255});
             drawPortNozzleNorth(img, cAuth);
-            drawInputPort(img, Dir::South, cJson);
+            drawInputPort(img, Dir::South, cHttp);
             rectFill(img, 7, 8, 18, 17, {22, 19, 28, 255});
             rectOutline(img, 7, 8, 18, 17, {124, 98, 162, 255});
             rectOutline(img, 12, 10, 8, 6, cAuth);
