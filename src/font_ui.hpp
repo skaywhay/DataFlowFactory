@@ -13,9 +13,11 @@ struct Fonts {
     Font ui40s{};
     Font mono13{};
     Font mono15{};
+    float scale = 1.0f;
     bool loaded = false;
 
-    void init();
+    void init(float textScale = 1.0f);
+    void reload(float textScale);
     void unload();
 };
 

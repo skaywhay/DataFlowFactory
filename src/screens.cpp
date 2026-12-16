@@ -386,7 +386,8 @@ void Game::drawDebrief() {
         {"Потрачено", "$ " + std::to_string(world.spent), theme::textPrimary}
     };
 
-    float statsH = 32.0f + stats.size() * 28.0f;
+    float statRowStep = std::max(28.0f, static_cast<float>(fonts.ui15.baseSize) + 12.0f);
+    float statsH = 32.0f + stats.size() * statRowStep;
     Rectangle statsCard = {colX, y, COL_W, statsH};
     drawPanel(statsCard, theme::bg1);
 
@@ -395,7 +396,7 @@ void Game::drawDebrief() {
         drawText(fonts.ui15, st.label, statsCard.x + 16.0f, sy, theme::textSecondary);
         float vw = measureText(fonts.mono15, st.val);
         drawText(fonts.mono15, st.val, statsCard.x + COL_W - 16.0f - vw, sy, st.col);
-        sy += 28.0f;
+        sy += statRowStep;
     }
     y += statsH + 28.0f;
 
@@ -485,8 +486,8 @@ void Game::drawSettingsModal() {
 
     DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
 
-    constexpr float MW = 440.0f;
-    constexpr float MH = 324.0f;
+    constexpr float MW = 480.0f;
+    constexpr float MH = 548.0f;
     Rectangle m = {std::round((sw - MW) * 0.5f), std::round((sh - MH) * 0.5f), MW, MH};
     drawPanel(m, theme::bg1);
 
@@ -507,7 +508,7 @@ void Game::drawSettingsModal() {
     }
     float vw = measureText(fonts.mono13, volBuf);
     drawText(fonts.mono13, volBuf, x + w - vw, y, settings.muted ? theme::textMuted : theme::textPrimary);
-    y += 22.0f;
+    y += 24.0f;
 
     Rectangle sliderHit = {x, y, w, 24.0f};
     Rectangle track = {x, y + 10.0f, w, 4.0f};
@@ -541,8 +542,8 @@ void Game::drawSettingsModal() {
     DrawRectangleRec(handle, settings.muted ? theme::textMuted : theme::textPrimary);
     y += 34.0f;
 
-    drawText(fonts.ui13, "Звук", x, y + 8.0f, theme::textSecondary);
-    constexpr float TOG_W = 64.0f;
+    drawText(fonts.ui13, "Звук", x, y + (32.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f, theme::textSecondary);
+    constexpr float TOG_W = 68.0f;
     Rectangle togGroup = {x + w - TOG_W * 2.0f, y, TOG_W * 2.0f, 32.0f};
     DrawRectangleRec(togGroup, theme::bg2);
     DrawRectangleLinesEx(togGroup, 1.0f, theme::hairline);
@@ -554,7 +555,8 @@ void Game::drawSettingsModal() {
         if (active) DrawRectangleRec(sr, theme::bg3);
         else if (hov) DrawRectangleRec(sr, ColorAlpha(theme::bg3, 0.55f));
         float lw = measureText(fonts.ui13, togLabels[i]);
-        drawText(fonts.ui13, togLabels[i], sr.x + (TOG_W - lw) * 0.5f, sr.y + 9.0f,
+        drawText(fonts.ui13, togLabels[i], sr.x + (TOG_W - lw) * 0.5f,
+                 sr.y + (32.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f,
                  active ? theme::accent : (hov ? theme::textPrimary : theme::textSecondary));
         if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             settings.muted = (i == 1);
@@ -567,7 +569,7 @@ void Game::drawSettingsModal() {
     y += 52.0f;
 
     drawText(fonts.ui13, "Режим экрана", x, y, theme::textMuted);
-    y += 22.0f;
+    y += 24.0f;
 
     const char* modeLabels[3] = {"Оконный", "Без рамок", "Полный экран"};
     float segW = std::floor(w / 3.0f);
@@ -587,7 +589,8 @@ void Game::drawSettingsModal() {
             DrawRectangleRec(sr, ColorAlpha(theme::bg3, 0.55f));
         }
         float lw = measureText(fonts.ui13, modeLabels[i]);
-        drawText(fonts.ui13, modeLabels[i], sr.x + (segW - lw) * 0.5f, sr.y + 11.0f,
+        drawText(fonts.ui13, modeLabels[i], sr.x + (segW - lw) * 0.5f,
+                 sr.y + (36.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f,
                  active ? theme::textPrimary : (hov ? theme::textPrimary : theme::textSecondary));
         if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && settings.displayMode != dm) {
             settings.displayMode = dm;
@@ -597,13 +600,68 @@ void Game::drawSettingsModal() {
             sounds.playPlace();
         }
     }
+    y += 56.0f;
+
+    drawText(fonts.ui13, "Размер текста", x, y, theme::textMuted);
+    y += 24.0f;
+
+    const char* scaleLabels[3] = {"100%", "115%", "130%"};
+    Rectangle scaleGroup = {x, y, segW * 3.0f, 36.0f};
+    DrawRectangleRec(scaleGroup, theme::bg2);
+    DrawRectangleLinesEx(scaleGroup, 1.0f, theme::hairline);
+
+    for (int i = 0; i < 3; ++i) {
+        TextScale ts = static_cast<TextScale>(i);
+        Rectangle sr = {scaleGroup.x + i * segW, scaleGroup.y, segW, 36.0f};
+        bool active = (settings.textScale == ts);
+        bool hov = CheckCollisionPointRec(mouse, sr);
+        if (active) {
+            DrawRectangleRec(sr, theme::bg3);
+            DrawRectangleRec({sr.x, sr.y + sr.height - 2.0f, sr.width, 2.0f}, theme::accent);
+        } else if (hov) {
+            DrawRectangleRec(sr, ColorAlpha(theme::bg3, 0.55f));
+        }
+        float lw = measureText(fonts.mono13, scaleLabels[i]);
+        drawText(fonts.mono13, scaleLabels[i], sr.x + (segW - lw) * 0.5f,
+                 sr.y + (36.0f - static_cast<float>(fonts.mono13.baseSize)) * 0.5f,
+                 active ? theme::textPrimary : (hov ? theme::textPrimary : theme::textSecondary));
+        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && settings.textScale != ts) {
+            queueAction(UiAction::SetTextScale, i);
+            sounds.playPlace();
+        }
+    }
+    y += 48.0f;
+
+    // Живой пример шрифтов: бирка смены, счётчик цели, реплика Палыча и строка HUD
+    Rectangle preview = {x, y, w, 132.0f};
+    drawPanel(preview, theme::bg2);
+    float px = preview.x + 14.0f;
+    float py = preview.y + 12.0f;
+    float pw = preview.width - 28.0f;
+
+    drawTape(fonts.mono13, "Смена 5 · Жара", px, py);
+    const char* sampleCnt = "25 / 25";
+    float scw = measureText(fonts.mono13, sampleCnt);
+    drawText(fonts.mono13, sampleCnt, px + pw - scw, py + 4.0f, theme::success);
+
+    float tapeH = static_cast<float>(fonts.mono13.baseSize) + 8.0f;
+    float msgY = py + tapeH + 10.0f;
+    drawTextWrapped(fonts.ui15, "Палыч: СУБД греется выше 75 °C, поставь кулер рядом.",
+                    {px, msgY, pw, 0.0f}, theme::textPrimary, 4.0f);
+
+    float botY = preview.y + preview.height - static_cast<float>(fonts.ui13.baseSize) - 10.0f;
+    drawText(fonts.ui13, "Питание 42 / 65 кВт", px, botY, theme::textSecondary);
+    const char* sampleMoney = "$ 700";
+    float smw = measureText(fonts.mono13, sampleMoney);
+    drawText(fonts.mono13, sampleMoney, px + pw - smw, botY, theme::textMuted);
 
     float footY = m.y + m.height - 24.0f - 36.0f;
     Rectangle doneBtn = {x, footY, 136.0f, 36.0f};
     if (drawButton(fonts.ui15, doneBtn, "Готово", ButtonKind::Primary)) {
         queueAction(UiAction::CloseSettings);
     }
-    drawKeycap(fonts.mono13, "Esc", doneBtn.x + doneBtn.width + 12.0f, doneBtn.y + 8.0f);
+    drawKeycap(fonts.mono13, "Esc", doneBtn.x + doneBtn.width + 12.0f,
+               doneBtn.y + (36.0f - (static_cast<float>(fonts.mono13.baseSize) + 7.0f)) * 0.5f);
 }
 
 void Game::updateEnding(float dt) {

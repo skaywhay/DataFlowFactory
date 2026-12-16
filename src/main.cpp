@@ -238,6 +238,7 @@ int runHeadlessSelfTest() {
         s1.volume = 0.45f;
         s1.muted = true;
         s1.displayMode = DisplayMode::Borderless;
+        s1.textScale = TextScale::Large;
         if (!s1.save(tmpSet)) {
             std::cerr << "[SelfTest] FAIL: settings save failed\n";
             return 1;
@@ -249,6 +250,7 @@ int runHeadlessSelfTest() {
         }
         std::remove(tmpSet.c_str());
         if (s2.muted != true || s2.displayMode != DisplayMode::Borderless ||
+            s2.textScale != TextScale::Large ||
             s2.volume < 0.44f || s2.volume > 0.46f) {
             std::cerr << "[SelfTest] FAIL: settings roundtrip mismatch\n";
             return 1;

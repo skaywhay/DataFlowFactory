@@ -51,17 +51,18 @@ std::string Game::formatTime(float seconds) {
 }
 
 void Game::init(bool loadSavedProgress) {
-    fonts.init();
-    sprites.init();
-    sounds.init();
     persistProgress = loadSavedProgress;
     progress.reset();
     settings = GameSettings{};
     if (loadSavedProgress) {
         progress.load();
-        if (settings.load() && settings.displayMode != DisplayMode::Windowed) {
-            applyDisplayMode(settings.displayMode);
-        }
+        settings.load();
+    }
+    fonts.init(textScaleFactor(settings.textScale));
+    sprites.init();
+    sounds.init();
+    if (loadSavedProgress && settings.displayMode != DisplayMode::Windowed) {
+        applyDisplayMode(settings.displayMode);
     }
     applyAudioSettings(settings, sounds);
     selectedLevelIdx = std::clamp(progress.nextShiftToPlay() - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
@@ -483,6 +484,15 @@ void Game::applyPendingUiAction() {
             draggingVolume = false;
             settings.save();
             break;
+        case UiAction::SetTextScale: {
+            TextScale ts = static_cast<TextScale>(std::clamp(pendingActionInt, 0, 2));
+            if (settings.textScale != ts) {
+                settings.textScale = ts;
+                fonts.reload(textScaleFactor(ts));
+                settings.save();
+            }
+            break;
+        }
         case UiAction::Quit:
             shouldQuit = true;
             break;

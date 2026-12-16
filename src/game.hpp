@@ -117,6 +117,7 @@ private:
         SetPaused,
         OpenSettings,
         CloseSettings,
+        SetTextScale,
         Quit
     };
     UiAction pendingAction = UiAction::None;

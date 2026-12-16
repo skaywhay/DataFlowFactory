@@ -98,8 +98,10 @@ Rectangle Game::getObjectivesRect() const {
     int rows = static_cast<int>(lvl.objectives.size());
     bool showPenalties = (lvl.maxPenalties >= 0);
 
-    float cardW = 280.0f;
-    float cardH = 32.0f + rows * 36.0f + (showPenalties ? 24.0f : 0.0f);
+    float cardW = std::round(280.0f * (0.4f + 0.6f * fonts.scale));
+    float rowStep = std::max(36.0f, static_cast<float>(fonts.ui13.baseSize) + 22.0f);
+    float penH = showPenalties ? std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f) : 0.0f;
+    float cardH = 32.0f + rows * rowStep + penH;
     return {sw - cardW - 16.0f, TOP_BAR_H + 16.0f, cardW, cardH};
 }
 
@@ -117,6 +119,8 @@ void Game::drawObjectivesCard() {
 
     Rectangle card = getObjectivesRect();
     float cardW = card.width;
+    float rowStep = std::max(36.0f, static_cast<float>(fonts.ui13.baseSize) + 22.0f);
+    float barOffset = static_cast<float>(fonts.ui13.baseSize) + 7.0f;
     drawPanel(card, theme::bg1);
 
     float y = card.y + 16.0f;
@@ -133,9 +137,9 @@ void Game::drawObjectivesCard() {
                  done ? theme::success : theme::textPrimary);
 
         float ratio = (obj.target > 0) ? static_cast<float>(cur) / static_cast<float>(obj.target) : 1.0f;
-        drawProgressLine({card.x + 16.0f, y + 20.0f, cardW - 32.0f, 2.0f},
+        drawProgressLine({card.x + 16.0f, y + barOffset, cardW - 32.0f, 2.0f},
                          ratio, done ? theme::success : theme::accent);
-        y += 36.0f;
+        y += rowStep;
     }
 
     if (showPenalties) {
@@ -239,20 +243,23 @@ void Game::drawInspectorCard(int hx, int hy) {
         }
     }
 
-    float cardW = 280.0f;
-    float cardH = 16.0f + 24.0f + 12.0f + rows.size() * 22.0f + 24.0f + 16.0f;
+    float cardW = std::round(280.0f * (0.4f + 0.6f * fonts.scale));
+    float tapeH = static_cast<float>(fonts.mono13.baseSize) + 8.0f;
+    float rowStep = std::max(22.0f, static_cast<float>(fonts.ui13.baseSize) + 8.0f);
+    float statusH = std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f);
+    float cardH = 16.0f + tapeH + 12.0f + rows.size() * rowStep + statusH + 16.0f;
     Rectangle card = {sw - cardW - 16.0f, TOP_BAR_H + 16.0f + objCardH + 12.0f, cardW, cardH};
     drawPanel(card, theme::bg1);
 
     drawTape(fonts.mono13, headerTitle, card.x + 16.0f, card.y + 16.0f);
 
-    float y = card.y + 52.0f;
+    float y = card.y + 16.0f + tapeH + 12.0f;
     for (const auto& row : rows) {
         drawText(fonts.ui13, row.k, card.x + 16.0f, y, theme::textMuted);
         const Font& vf = row.mono ? fonts.mono13 : fonts.ui13;
         float vw = measureText(vf, row.v);
         drawText(vf, row.v, card.x + cardW - 16.0f - vw, y, row.vCol);
-        y += 22.0f;
+        y += rowStep;
     }
 
     drawText(fonts.ui13, status, card.x + 16.0f, y + 4.0f, statusCol);
@@ -267,11 +274,11 @@ void Game::drawBottomHotbar() {
     auto items = getHotbarBuildings();
     if (items.empty()) return;
 
-    constexpr float SLOT_W = 64.0f;
+    const float slotW = std::round(64.0f * (0.45f + 0.55f * fonts.scale));
     constexpr float SLOT_H = 72.0f;
     constexpr float GAP = 8.0f;
 
-    float totalW = items.size() * SLOT_W + (items.size() - 1) * GAP;
+    float totalW = items.size() * slotW + (items.size() - 1) * GAP;
     float startX = std::round((sw - totalW) * 0.5f);
     float slotY = sh - HOTBAR_H + 8.0f;
 
@@ -295,7 +302,7 @@ void Game::drawBottomHotbar() {
         bool affordable = (world.money >= bm.cost);
         bool isTutTarget = (tutHighlight == bt);
 
-        Rectangle r = {startX + i * (SLOT_W + GAP), slotY, SLOT_W, SLOT_H};
+        Rectangle r = {startX + i * (slotW + GAP), slotY, slotW, SLOT_H};
         bool hovered = !paused && CheckCollisionPointRec(mouse, r);
         if (hovered) {
             hoveredType = bt;
@@ -313,7 +320,7 @@ void Game::drawBottomHotbar() {
 
         Texture2D tex = sprites.building[static_cast<size_t>(bt)][0];
         Color iconTint = affordable ? WHITE : ColorAlpha(WHITE, 0.45f);
-        DrawTexture(tex, static_cast<int>(r.x + (SLOT_W - 32.0f) * 0.5f), static_cast<int>(r.y + 8.0f), iconTint);
+        DrawTexture(tex, static_cast<int>(r.x + (slotW - 32.0f) * 0.5f), static_cast<int>(r.y + 8.0f), iconTint);
 
         static const char* const hotbarLabels[14] = {
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "[", "]"
@@ -324,7 +331,8 @@ void Game::drawBottomHotbar() {
 
         float nw = measureText(fonts.ui13, bm.shortName);
         Color nameCol = !affordable ? theme::textMuted : (selected ? theme::textPrimary : theme::textSecondary);
-        drawText(fonts.ui13, bm.shortName, r.x + (SLOT_W - nw) * 0.5f, r.y + 50.0f, nameCol);
+        float labelY = r.y + std::min(50.0f, SLOT_H - static_cast<float>(fonts.ui13.baseSize) - 6.0f);
+        drawText(fonts.ui13, bm.shortName, r.x + (slotW - nw) * 0.5f, labelY, nameCol);
 
         if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             selectedBuilding = bt;
@@ -333,10 +341,11 @@ void Game::drawBottomHotbar() {
 
     if (hoveredType != BuildingType::None) {
         const BuildingMeta& bm = buildingMeta(hoveredType);
-        constexpr float TIP_W = 360.0f;
-        float tx = std::clamp(std::round(hoveredCenterX - TIP_W * 0.5f), 16.0f, sw - TIP_W - 16.0f);
+        const float tipW = std::round(360.0f * (0.4f + 0.6f * fonts.scale));
+        float tx = std::clamp(std::round(hoveredCenterX - tipW * 0.5f), 16.0f, sw - tipW - 16.0f);
 
-        float descH = 36.0f;
+        float lineStep = static_cast<float>(fonts.ui13.baseSize) + 4.0f;
+        float descH = lineStep * 2.0f;
         {
             float lineCount = 1.0f;
             std::string desc = bm.descRu;
@@ -350,18 +359,20 @@ void Game::drawBottomHotbar() {
                 std::string word = desc.substr(pos, end - pos);
                 pos = end;
                 std::string cand = line.empty() ? word : (line + " " + word);
-                if (!line.empty() && measureText(fonts.ui13, cand) > TIP_W - 32.0f) {
+                if (!line.empty() && measureText(fonts.ui13, cand) > tipW - 32.0f) {
                     lineCount += 1.0f;
                     line = word;
                 } else {
                     line = std::move(cand);
                 }
             }
-            descH = lineCount * 17.0f;
+            descH = lineCount * lineStep;
         }
 
-        float tipH = std::ceil((16.0f + 24.0f + 22.0f + descH + 16.0f) / 4.0f) * 4.0f;
-        Rectangle tip = {tx, sh - HOTBAR_H - tipH - 8.0f, TIP_W, tipH};
+        float headH = static_cast<float>(fonts.ui15.baseSize) + 8.0f;
+        float recH = static_cast<float>(fonts.mono13.baseSize) + 8.0f;
+        float tipH = std::ceil((16.0f + headH + recH + descH + 16.0f) / 4.0f) * 4.0f;
+        Rectangle tip = {tx, sh - HOTBAR_H - tipH - 8.0f, tipW, tipH};
         drawPanel(tip, theme::bg1);
 
         drawText(fonts.ui15, bm.nameRu, tip.x + 16.0f, tip.y + 16.0f, theme::textPrimary);
@@ -372,11 +383,11 @@ void Game::drawBottomHotbar() {
             std::snprintf(metaBuf, sizeof(metaBuf), "$%d · %d кВт", bm.cost, bm.powerKw);
         }
         float mw = measureText(fonts.mono13, metaBuf);
-        drawText(fonts.mono13, metaBuf, tip.x + TIP_W - 16.0f - mw, tip.y + 18.0f, theme::textSecondary);
+        drawText(fonts.mono13, metaBuf, tip.x + tipW - 16.0f - mw, tip.y + 18.0f, theme::textSecondary);
 
-        drawText(fonts.mono13, bm.recipeRu, tip.x + 16.0f, tip.y + 40.0f, theme::textMuted);
+        drawText(fonts.mono13, bm.recipeRu, tip.x + 16.0f, tip.y + 16.0f + headH, theme::textMuted);
 
-        drawTextWrapped(fonts.ui13, bm.descRu, {tip.x + 16.0f, tip.y + 62.0f, TIP_W - 32.0f, 0.0f},
+        drawTextWrapped(fonts.ui13, bm.descRu, {tip.x + 16.0f, tip.y + 16.0f + headH + recH, tipW - 32.0f, 0.0f},
                         theme::textSecondary, 4.0f);
     }
 }

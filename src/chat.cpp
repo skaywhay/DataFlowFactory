@@ -64,10 +64,11 @@ float drawChatRow(const Fonts& fonts, const SpriteBank& sprites, Speaker who,
     Color nameCol = (who == Speaker::Roy) ? theme::danger : theme::textSecondary;
     drawText(fonts.ui13, speakerName(who), tx, y, nameCol);
 
+    float nameH = static_cast<float>(fonts.ui13.baseSize) + 6.0f;
     const Font& bodyFont = (who == Speaker::Roy) ? fonts.mono15 : fonts.ui15;
     Color bodyCol = (who == Speaker::Roy) ? theme::danger : theme::textPrimary;
-    float textH = drawTextWrapped(bodyFont, text, {tx, y + 20.0f, tw, 0.0f}, bodyCol, 5.0f);
-    return std::max(PORTRAIT, 20.0f + textH);
+    float textH = drawTextWrapped(bodyFont, text, {tx, y + nameH, tw, 0.0f}, bodyCol, 5.0f);
+    return std::max(PORTRAIT, nameH + textH);
 }
 
 }
@@ -202,8 +203,9 @@ Rectangle LiveChatBox::computeRect(const Fonts& fonts, float x, float bottomY, f
         estH = static_cast<float>(lineCount) * step;
     }
 
-    float contentH = (speaker == Speaker::System) ? std::max(24.0f, estH) : std::max(48.0f, 20.0f + estH);
-    float footerH = showContinueHint ? 28.0f : 0.0f;
+    float nameH = static_cast<float>(fonts.ui13.baseSize) + 6.0f;
+    float contentH = (speaker == Speaker::System) ? std::max(24.0f, estH) : std::max(48.0f, nameH + estH);
+    float footerH = showContinueHint ? (static_cast<float>(fonts.mono13.baseSize) + 16.0f) : 0.0f;
     float panelH = std::ceil((32.0f + contentH + footerH) / 4.0f) * 4.0f;
     return {std::round(x), std::round(bottomY - panelH), width, panelH};
 }
@@ -219,9 +221,11 @@ bool LiveChatBox::draw(const Fonts& fonts, const SpriteBank& sprites, float x, f
     drawChatRow(fonts, sprites, speaker, shown, panel.x + 16.0f, panel.y + 16.0f, width - 32.0f);
 
     if (showContinueHint) {
-        float fy = panel.y + panel.height - 28.0f;
+        float keyH = static_cast<float>(fonts.mono13.baseSize) + 7.0f;
+        float fy = panel.y + panel.height - keyH - 10.0f;
         float kw = drawKeycap(fonts.mono13, "Enter", panel.x + 16.0f, fy);
-        drawText(fonts.ui13, "Далее", panel.x + 16.0f + kw + 8.0f, fy + 2.0f, theme::textSecondary);
+        drawText(fonts.ui13, "Далее", panel.x + 16.0f + kw + 8.0f,
+                 fy + (keyH - static_cast<float>(fonts.ui13.baseSize)) * 0.5f, theme::textSecondary);
     }
 
     return CheckCollisionPointRec(GetMousePosition(), panel) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);

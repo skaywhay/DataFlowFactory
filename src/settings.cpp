@@ -35,6 +35,14 @@ void centerWindowOnCurrentMonitor(int w, int h) {
 
 }
 
+float textScaleFactor(TextScale ts) {
+    switch (ts) {
+        case TextScale::Large:  return 1.15f;
+        case TextScale::XLarge: return 1.30f;
+        default:                return 1.0f;
+    }
+}
+
 bool GameSettings::load(const std::string& path) {
     std::ifstream in(resolveSettingsPath(path));
     if (!in) return false;
@@ -52,6 +60,13 @@ bool GameSettings::load(const std::string& path) {
     volume = std::clamp(vol, 0.0f, 1.0f);
     muted = (muteInt != 0);
     displayMode = static_cast<DisplayMode>(std::clamp(modeInt, 0, 2));
+
+    int scaleInt = 0;
+    if (in >> scaleInt) {
+        textScale = static_cast<TextScale>(std::clamp(scaleInt, 0, 2));
+    } else {
+        textScale = TextScale::Normal;
+    }
     return true;
 }
 
@@ -60,7 +75,9 @@ bool GameSettings::save(const std::string& path) const {
     if (!out) return false;
 
     out << "DATAFLOW_SETTINGS_V1\n";
-    out << volume << " " << (muted ? 1 : 0) << " " << static_cast<int>(displayMode) << "\n";
+    out << volume << " " << (muted ? 1 : 0) << " "
+        << static_cast<int>(displayMode) << " "
+        << static_cast<int>(textScale) << "\n";
     return out.good();
 }
 

@@ -74,7 +74,8 @@ Font loadExactFont(const std::string& path, int pxSize, const std::vector<int>& 
 
 }
 
-void Fonts::init() {
+void Fonts::init(float textScale) {
+    scale = std::clamp(textScale, 0.85f, 1.5f);
     const std::vector<int> cps = buildCodepoints();
     const std::vector<std::string> fontDirs = buildFontDirs();
 
@@ -86,16 +87,27 @@ void Fonts::init() {
     std::string uiSemi = pickExisting(fontDirs, uiSemiNames, 3);
     std::string mono   = pickExisting(fontDirs, monoNames, 2);
 
-    ui13   = loadExactFont(uiReg,  13, cps);
-    ui15   = loadExactFont(uiReg,  15, cps);
-    ui18   = loadExactFont(uiReg,  18, cps);
-    ui26s  = loadExactFont(uiSemi, 26, cps);
-    ui40s  = loadExactFont(uiSemi, 40, cps);
-    mono13 = loadExactFont(mono,   13, cps);
-    mono15 = loadExactFont(mono,   15, cps);
+    int s13 = static_cast<int>(std::round(13.0f * scale));
+    int s15 = static_cast<int>(std::round(15.0f * scale));
+    int s18 = static_cast<int>(std::round(18.0f * scale));
+    int s26 = static_cast<int>(std::round(26.0f * scale));
+    int s40 = static_cast<int>(std::round(40.0f * (0.5f + 0.5f * scale)));
+
+    ui13   = loadExactFont(uiReg,  s13, cps);
+    ui15   = loadExactFont(uiReg,  s15, cps);
+    ui18   = loadExactFont(uiReg,  s18, cps);
+    ui26s  = loadExactFont(uiSemi, s26, cps);
+    ui40s  = loadExactFont(uiSemi, s40, cps);
+    mono13 = loadExactFont(mono,   s13, cps);
+    mono15 = loadExactFont(mono,   s15, cps);
 
     loaded = (ui15.texture.id != 0 && ui15.glyphCount > 200 &&
               mono13.texture.id != 0 && mono13.glyphCount > 200);
+}
+
+void Fonts::reload(float textScale) {
+    unload();
+    init(textScale);
 }
 
 void Fonts::unload() {
@@ -239,7 +251,7 @@ float measureKeycap(const Font& mono13, const std::string& key) {
 
 float drawKeycap(const Font& mono13, const std::string& key, float x, float y) {
     float w = measureKeycap(mono13, key);
-    float h = 20.0f;
+    float h = static_cast<float>(mono13.baseSize) + 7.0f;
     Rectangle r = {std::round(x), std::round(y), w, h};
     DrawRectangleRec(r, theme::bg2);
     DrawRectangleLinesEx(r, 1.0f, theme::hairlineHover);
