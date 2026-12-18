@@ -1,0 +1,108 @@
+name: Release Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия сборки (например 1.1.0; пусто — из CMakeLists.txt)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Determine release version
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = ""
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $raw = "${{ github.ref_name }}" -replace '^[vV]', ''
+          } elseif ("${{ inputs.version }}" -ne "") {
+            $raw = "${{ inputs.version }}" -replace '^[vV]', ''
+          } else {
+            $cmake = Get-Content -Raw CMakeLists.txt
+            if ($cmake -match 'project\(DataflowFactory\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
+              $raw = $Matches[1]
+            } else {
+              $raw = "1.0.0"
+            }
+          }
+          Write-Host "Release version: $raw"
+          "version=$raw" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Configure & Build (Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "-DDATAFLOW_BUILD_VERSION=${{ steps.ver.outputs.version }}"
+          cmake --build build --parallel
+
+      - name: Run headless self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\build\DataflowFactory.exe" -ArgumentList "--self-test" -NoNewWindow -Wait -PassThru -RedirectStandardOutput "selftest.log" -RedirectStandardError "selftest.err"
+          Get-Content "selftest.log" -ErrorAction SilentlyContinue
+          Get-Content "selftest.err" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - name: Stage files & create portable ZIP
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist, release | Out-Null
+          Copy-Item -Force "build\DataflowFactory.exe" "dist\"
+          Copy-Item -Force "README.md" "dist\"
+          Copy-Item -Force "LICENSE" "dist\"
+          Compress-Archive -Path "dist\*" -DestinationPath "release\DataFlowFactory-v$v-win64-portable.zip" -Force
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) {
+              $iscc = $cmd.Source
+            } else {
+              choco install innosetup -y --no-progress
+            }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found after installation."
+          }
+          $distAbs = (Resolve-Path "dist").Path
+          $relAbs  = (Resolve-Path "release").Path
+          & $iscc "/DMyAppVersion=$v" "/DMySourceDir=$distAbs" "/DMyOutputDir=$relAbs" "installer\DataFlowFactory.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DataFlowFactory-v${{ steps.ver.outputs.version }}-win64
+          path: release/*
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/*.exe
+            release/*.zip

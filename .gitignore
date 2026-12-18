@@ -1,6 +1,8 @@
 # Сборка и бинарники
 build/
 out/
+dist/
+release/
 *.exe
 *.dll
 *.lib

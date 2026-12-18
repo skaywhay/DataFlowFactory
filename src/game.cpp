@@ -50,6 +50,14 @@ std::string Game::formatTime(float seconds) {
     return buf;
 }
 
+const char* Game::appVersion() {
+#ifdef DATAFLOW_VERSION
+    return DATAFLOW_VERSION;
+#else
+    return "1.0.0";
+#endif
+}
+
 void Game::init(bool loadSavedProgress) {
     persistProgress = loadSavedProgress;
     progress.reset();
@@ -65,6 +73,9 @@ void Game::init(bool loadSavedProgress) {
         applyDisplayMode(settings.displayMode);
     }
     applyAudioSettings(settings, sounds);
+    if (loadSavedProgress) {
+        updater.startCheck(appVersion(), false);
+    }
     selectedLevelIdx = std::clamp(progress.nextShiftToPlay() - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
     menuFadeAlpha = 0.0f;
     menuFadeDir = 0;

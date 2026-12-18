@@ -9,6 +9,7 @@
 #include "progress.hpp"
 #include "settings.hpp"
 #include "sprites.hpp"
+#include "updater.hpp"
 #include "world.hpp"
 
 namespace df {
@@ -38,6 +39,7 @@ public:
     Fonts fonts;
     SpriteBank sprites;
     SoundBank sounds;
+    UpdateChecker updater;
 
     ChatTranscript transcript;
     LiveChatBox liveChat;
@@ -101,6 +103,7 @@ public:
     std::vector<BuildingType> getHotbarBuildings() const;
     void showToast(const std::string& msg);
     static std::string formatTime(float seconds);
+    static const char* appVersion();
 
     void setupDemoShift1();
     void setupDemoShift5();

@@ -9,6 +9,7 @@
 #include "levels.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
+#include "updater.hpp"
 #include "win_console.hpp"
 #include "world.hpp"
 
@@ -255,6 +256,16 @@ int runHeadlessSelfTest() {
             std::cerr << "[SelfTest] FAIL: settings roundtrip mismatch\n";
             return 1;
         }
+    }
+
+    // Проверка сравнения версий для автообновления
+    if (!isNewerVersion("v1.1.0", "1.0.0") ||
+        !isNewerVersion("1.0.1", "1.0.0") ||
+        !isNewerVersion("v2.0.0", "1.9.9") ||
+        isNewerVersion("v1.0.0", "1.0.0") ||
+        isNewerVersion("v0.9.9", "1.0.0")) {
+        std::cerr << "[SelfTest] FAIL: semver comparison mismatch\n";
+        return 1;
     }
 
     std::cout << "SELF_TEST_PASSED\n";

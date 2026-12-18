@@ -127,6 +127,26 @@ void Game::drawMainMenu() {
         queueAction(UiAction::Quit);
     }
 
+    // Версия и ненавязчивое уведомление о новой сборке на GitHub Releases
+    float verH = static_cast<float>(fonts.mono13.baseSize);
+    float verY = sh - 24.0f - verH;
+    std::string verText = std::string("v") + appVersion();
+    drawText(fonts.mono13, verText, x, verY, theme::textMuted);
+
+    UpdateStatus upd = updater.snapshot();
+    if (upd.state == UpdateState::UpdateAvailable && !upd.latestVersion.empty()) {
+        std::string updText = "Доступна " + upd.latestVersion + " · Скачать →";
+        float uw = measureText(fonts.ui13, updText);
+        float uh = static_cast<float>(fonts.ui13.baseSize);
+        float uy = verY - uh - 10.0f;
+        Rectangle updHit = {x - 4.0f, uy - 4.0f, uw + 8.0f, uh + 8.0f};
+        bool updHover = interactive && CheckCollisionPointRec(GetMousePosition(), updHit);
+        drawText(fonts.ui13, updText, x, uy, updHover ? theme::textPrimary : theme::accent);
+        if (updHover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            OpenURL(upd.releaseUrl.c_str());
+        }
+    }
+
     if (showSettings) {
         drawSettingsModal();
     }
@@ -487,7 +507,7 @@ void Game::drawSettingsModal() {
     DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
 
     constexpr float MW = 480.0f;
-    constexpr float MH = 548.0f;
+    constexpr float MH = 604.0f;
     Rectangle m = {std::round((sw - MW) * 0.5f), std::round((sh - MH) * 0.5f), MW, MH};
     drawPanel(m, theme::bg1);
 
@@ -654,6 +674,37 @@ void Game::drawSettingsModal() {
     const char* sampleMoney = "$ 700";
     float smw = measureText(fonts.mono13, sampleMoney);
     drawText(fonts.mono13, sampleMoney, px + pw - smw, botY, theme::textMuted);
+    y += 148.0f;
+
+    UpdateStatus upd = updater.snapshot();
+    std::string updLabel = std::string("Версия v") + appVersion();
+    Color updCol = theme::textSecondary;
+    if (upd.state == UpdateState::Checking) {
+        updLabel = "Проверка обновлений...";
+        updCol = theme::textMuted;
+    } else if (upd.state == UpdateState::UpdateAvailable && !upd.latestVersion.empty()) {
+        updLabel = "Доступна " + upd.latestVersion;
+        updCol = theme::accent;
+    } else if (upd.state == UpdateState::UpToDate && upd.manual) {
+        updLabel = std::string("Актуальная · v") + appVersion();
+        updCol = theme::success;
+    } else if (upd.state == UpdateState::Error && upd.manual) {
+        updLabel = "Нет связи с GitHub";
+        updCol = theme::danger;
+    }
+
+    drawText(fonts.ui13, updLabel, x, y + (32.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f, updCol);
+    Rectangle updBtn = {x + w - 136.0f, y, 136.0f, 32.0f};
+    if (upd.state == UpdateState::UpdateAvailable) {
+        if (drawButton(fonts.ui13, updBtn, "Скачать", ButtonKind::Secondary)) {
+            OpenURL(upd.releaseUrl.c_str());
+        }
+    } else {
+        bool canCheck = (upd.state != UpdateState::Checking);
+        if (drawButton(fonts.ui13, updBtn, "Проверить", ButtonKind::Secondary, canCheck)) {
+            updater.startCheck(appVersion(), true);
+        }
+    }
 
     float footY = m.y + m.height - 24.0f - 36.0f;
     Rectangle doneBtn = {x, footY, 136.0f, 36.0f};

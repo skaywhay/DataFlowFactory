@@ -58,6 +58,19 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Run
 .\DataflowFactory.exe --smoke-gui
 ```
 
+### Установщик и публикация релиза на GitHub
+
+В игру встроена фоновая проверка новых релизов на GitHub (`api.github.com`) — уведомление появляется в главном меню, а также доступно в «Настройки → Проверить».
+
+При отправке тега вида `v1.1.0` GitHub Actions (`.github/workflows/release.yml`) автоматически собирает релиз, прогоняет `--self-test`, упаковывает установщик Windows (`DataFlowFactory-Setup-v1.1.0.exe` на базе Inno Setup) и портативный архив (`DataFlowFactory-v1.1.0-win64-portable.zip`) и публикует их в **GitHub Releases**:
+
+```powershell
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+Локально установщик можно собрать скриптом `installer/build_installer.ps1` (требуется Inno Setup 6).
+
 ---
 
 ## Структура проекта
