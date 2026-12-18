@@ -50,8 +50,10 @@ jobs:
       - name: Configure & Build (Release)
         shell: pwsh
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "-DDATAFLOW_BUILD_VERSION=${{ steps.ver.outputs.version }}"
+          cmake -S . -B build -G Ninja "-DCMAKE_BUILD_TYPE=Release" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" "-DDATAFLOW_BUILD_VERSION=${{ steps.ver.outputs.version }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run headless self-test
         shell: pwsh
