@@ -37,6 +37,7 @@ add_executable(DataflowFactory
     src/sprites.cpp
     src/world.cpp
     src/levels.cpp
+    src/freeplay.cpp
     src/progress.cpp
     src/settings.cpp
     src/chat.cpp

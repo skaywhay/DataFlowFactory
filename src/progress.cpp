@@ -23,6 +23,7 @@ void CampaignProgress::reset() {
     unlocked = 1;
     completed.fill(false);
     bestTime.fill(0.0f);
+    bestFreeplayContracts = 0;
 }
 
 int CampaignProgress::nextShiftToPlay() const {
@@ -44,6 +45,10 @@ void CampaignProgress::recordWin(int shiftNumber, float elapsedSec) {
     if (shiftNumber < LEVEL_COUNT) {
         unlocked = std::max(unlocked, shiftNumber + 1);
     }
+}
+
+void CampaignProgress::recordFreeplay(int contractsDone) {
+    bestFreeplayContracts = std::max(bestFreeplayContracts, std::max(0, contractsDone));
 }
 
 bool CampaignProgress::load(const std::string& path) {
@@ -72,6 +77,10 @@ bool CampaignProgress::load(const std::string& path) {
         if (!(in >> bt) || !std::isfinite(bt)) return false;
         tmp.bestTime[i] = std::max(0.0f, bt);
     }
+    int fp = 0;
+    if (in >> fp) {
+        tmp.bestFreeplayContracts = std::max(0, fp);
+    }
 
     *this = tmp;
     return true;
@@ -89,6 +98,7 @@ bool CampaignProgress::save(const std::string& path) const {
     for (size_t i = 0; i < LEVEL_COUNT; ++i) {
         out << bestTime[i] << (i + 1 < LEVEL_COUNT ? " " : "\n");
     }
+    out << bestFreeplayContracts << "\n";
     return out.good();
 }
 

@@ -96,7 +96,7 @@ void Game::drawMainMenu() {
     DrawLineEx({PANEL_W, 0.0f}, {PANEL_W, sh}, 1.0f, theme::hairline);
 
     float x = 48.0f;
-    float contentH = 40.0f + 12.0f + 20.0f + 40.0f + 4.0f * 36.0f + 3.0f * 12.0f;
+    float contentH = 40.0f + 12.0f + 20.0f + 40.0f + 5.0f * 36.0f + 4.0f * 12.0f;
     float y = std::round((sh - contentH) * 0.5f);
 
     drawText(fonts.ui40s, "DATAFLOW", x, y, theme::textPrimary);
@@ -115,6 +115,14 @@ void Game::drawMainMenu() {
     if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, "Выбрать смену", ButtonKind::Secondary, interactive)) {
         selectedLevelIdx = std::clamp(nextShift - 1, 0, CampaignProgress::LEVEL_COUNT - 1);
         queueScreen(Screen::LevelSelect);
+    }
+    y += 48.0f;
+
+    std::string fpLabel = (progress.bestFreeplayContracts > 0)
+        ? ("Свободная смена · SLA " + std::to_string(progress.bestFreeplayContracts))
+        : "Свободная смена";
+    if (drawButton(fonts.ui15, {x, y, 300.0f, 36.0f}, fpLabel, ButtonKind::Secondary, interactive)) {
+        queueAction(UiAction::StartFreeplay);
     }
     y += 48.0f;
 
@@ -352,6 +360,10 @@ void Game::updateDebrief(float dt) {
     transcript.update(dt);
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) {
+        if (isFreeplay) {
+            startFreeplay();
+            return;
+        }
         if (debriefSuccess && !transcript.isAllComplete()) {
             transcript.advance();
             return;
@@ -373,11 +385,58 @@ void Game::updateDebrief(float dt) {
 
 void Game::drawDebrief() {
     float sw = static_cast<float>(GetScreenWidth());
-    const LevelDef& lvl = currentLevel();
 
     constexpr float COL_W = 640.0f;
     float colX = std::round((sw - COL_W) * 0.5f);
     float y = 56.0f;
+
+    if (isFreeplay) {
+        std::string tapeLbl = "Свободная смена · SLA " + std::to_string(freeplay.contractsDone);
+        drawTape(fonts.mono13, tapeLbl, colX, y);
+        y += 36.0f;
+
+        drawText(fonts.ui26s, "Дежурство завершено", colX, y, theme::danger);
+        y += 40.0f;
+
+        drawText(fonts.ui15, "Три нарушения SLA — клиентский договор приостановлен.",
+                 colX, y, theme::textSecondary);
+        y += 32.0f;
+
+        struct StatRow { const char* label; std::string val; Color col; };
+        std::vector<StatRow> stats = {
+            {"Закрыто контрактов", std::to_string(freeplay.contractsDone), theme::accent},
+            {"Рекорд SLA", std::to_string(progress.bestFreeplayContracts), theme::success},
+            {"Время смены", formatTime(world.simTime), theme::textPrimary},
+            {"Доставлено пакетов", std::to_string(world.totalDelivered), theme::textPrimary},
+            {"Отражено DDoS", std::to_string(world.ddosBlocked), theme::textPrimary}
+        };
+
+        float statRowStep = std::max(28.0f, static_cast<float>(fonts.ui15.baseSize) + 12.0f);
+        float statsH = 32.0f + stats.size() * statRowStep;
+        Rectangle statsCard = {colX, y, COL_W, statsH};
+        drawPanel(statsCard, theme::bg1);
+
+        float sy = statsCard.y + 16.0f;
+        for (const auto& st : stats) {
+            drawText(fonts.ui15, st.label, statsCard.x + 16.0f, sy, theme::textSecondary);
+            float vw = measureText(fonts.mono15, st.val);
+            drawText(fonts.mono15, st.val, statsCard.x + COL_W - 16.0f - vw, sy, st.col);
+            sy += statRowStep;
+        }
+        y += statsH + 28.0f;
+
+        float bx = colX;
+        if (drawButton(fonts.ui15, {bx, y, 180.0f, 36.0f}, "Новая смена", ButtonKind::Primary)) {
+            queueAction(UiAction::StartFreeplay);
+        }
+        bx += 192.0f;
+        if (drawButton(fonts.ui15, {bx, y, 108.0f, 36.0f}, "В меню", ButtonKind::Ghost)) {
+            queueScreen(Screen::MainMenu);
+        }
+        return;
+    }
+
+    const LevelDef& lvl = currentLevel();
 
     std::string tapeLbl = "Смена " + std::to_string(lvl.number) + " · " + lvl.title;
     drawTape(fonts.mono13, tapeLbl, colX, y);
@@ -486,7 +545,8 @@ void Game::drawPauseModal() {
     y += 48.0f;
 
     if (drawButton(fonts.ui15, {x, y, w, 36.0f}, "Начать заново", ButtonKind::Secondary)) {
-        queueAction(UiAction::StartShift, currentLevelIdx);
+        if (isFreeplay) queueAction(UiAction::StartFreeplay);
+        else queueAction(UiAction::StartShift, currentLevelIdx);
     }
     y += 48.0f;
 
@@ -713,6 +773,108 @@ void Game::drawSettingsModal() {
     }
     drawKeycap(fonts.mono13, "Esc", doneBtn.x + doneBtn.width + 12.0f,
                doneBtn.y + (36.0f - (static_cast<float>(fonts.mono13.baseSize) + 7.0f)) * 0.5f);
+}
+
+void Game::drawContractModal() {
+    float sw = static_cast<float>(GetScreenWidth());
+    float sh = static_cast<float>(GetScreenHeight());
+
+    DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
+
+    float mw = std::min(920.0f, sw - 64.0f);
+    float mh = 468.0f;
+    Rectangle m = {std::round((sw - mw) * 0.5f), std::round((sh - mh) * 0.5f), mw, mh};
+    drawPanel(m, theme::bg1);
+
+    float x = m.x + 24.0f;
+    float y = m.y + 24.0f;
+    float innerW = mw - 48.0f;
+
+    char headBuf[64];
+    std::snprintf(headBuf, sizeof(headBuf), "Контракт SLA #%d", freeplay.contractsDone + 1);
+    drawText(fonts.ui26s, headBuf, x, y, theme::textPrimary);
+
+    char strikeBuf[48];
+    std::snprintf(strikeBuf, sizeof(strikeBuf), "Нарушения: %d / %d",
+                  freeplay.slaStrikes, FreeplayState::MAX_STRIKES);
+    float swb = measureText(fonts.mono13, strikeBuf);
+    drawText(fonts.mono13, strikeBuf, x + innerW - swb, y + 8.0f,
+             freeplay.slaStrikes > 0 ? theme::danger : theme::textMuted);
+
+    y += 42.0f;
+    drawText(fonts.ui13, "Выбери один из трёх входящих контрактов — награда и апгрейд выдаются сразу после закрытия.",
+             x, y, theme::textSecondary);
+    y += 28.0f;
+
+    constexpr float GAP = 16.0f;
+    float cardW = std::floor((innerW - GAP * 2.0f) / 3.0f);
+    float cardH = 316.0f;
+    Vector2 mouse = GetMousePosition();
+
+    for (int i = 0; i < 3; ++i) {
+        const SlaContract& c = freeplay.choices[static_cast<size_t>(i)];
+        Rectangle cr = {x + i * (cardW + GAP), y, cardW, cardH};
+        bool hov = CheckCollisionPointRec(mouse, cr);
+        DrawRectangleRec(cr, theme::bg2);
+        DrawRectangleLinesEx(cr, 1.0f, hov ? theme::hairlineHover : theme::hairline);
+        if (hov) {
+            DrawRectangleRec({cr.x, cr.y, cr.width, 2.0f}, theme::accent);
+        }
+
+        float cx = cr.x + 16.0f;
+        float cy = cr.y + 16.0f;
+        float cw = cr.width - 32.0f;
+
+        drawTape(fonts.mono13, c.clientName, cx, cy);
+        cy += static_cast<float>(fonts.mono13.baseSize) + 20.0f;
+
+        auto drawReq = [&](const char* lbl, int tgt) {
+            drawText(fonts.ui13, lbl, cx, cy, theme::textSecondary);
+            char tb[24];
+            std::snprintf(tb, sizeof(tb), "%d", tgt);
+            float tw = measureText(fonts.mono15, tb);
+            drawText(fonts.mono15, tb, cx + cw - tw, cy - 1.0f, theme::textPrimary);
+            cy += std::max(24.0f, static_cast<float>(fonts.ui15.baseSize) + 8.0f);
+        };
+        drawReq(c.label1, c.target1);
+        if (c.target2 > 0) {
+            drawReq(c.label2, c.target2);
+        }
+
+        drawText(fonts.ui13, "Срок", cx, cy, theme::textMuted);
+        std::string lim = formatTime(c.timeLimit);
+        float lw = measureText(fonts.mono13, lim);
+        drawText(fonts.mono13, lim, cx + cw - lw, cy, theme::textPrimary);
+        cy += std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f);
+
+        drawText(fonts.ui13, "Оплата", cx, cy, theme::textMuted);
+        char rw[24];
+        std::snprintf(rw, sizeof(rw), "+$ %d", c.rewardMoney);
+        float rww = measureText(fonts.mono13, rw);
+        drawText(fonts.mono13, rw, cx + cw - rww, cy, theme::success);
+        cy += std::max(28.0f, static_cast<float>(fonts.ui13.baseSize) + 12.0f);
+
+        DrawLineEx({cx, cy}, {cx + cw, cy}, 1.0f, theme::hairline);
+        cy += 10.0f;
+        drawText(fonts.ui13, c.perkTitle, cx, cy, theme::accent);
+        cy += static_cast<float>(fonts.ui13.baseSize) + 4.0f;
+        drawTextWrapped(fonts.ui13, c.perkDesc, {cx, cy, cw, 0.0f}, theme::textSecondary, 3.0f);
+
+        Rectangle pickBtn = {cx, cr.y + cr.height - 16.0f - 36.0f, cw, 36.0f};
+        if (drawButton(fonts.ui15, pickBtn, "Взять контракт",
+                       hov ? ButtonKind::Primary : ButtonKind::Secondary)) {
+            queueAction(UiAction::PickContract, i);
+        }
+    }
+
+    std::string perks = freeplay.activePerksSummary();
+    float footY = m.y + m.height - 20.0f - static_cast<float>(fonts.mono13.baseSize);
+    if (!perks.empty()) {
+        drawText(fonts.mono13, "Активные апгрейды: " + perks, x, footY, theme::textMuted);
+    } else {
+        drawText(fonts.mono13, "Esc — пауза и настройки · 3 нарушения SLA завершают дежурство",
+                 x, footY, theme::textMuted);
+    }
 }
 
 void Game::updateEnding(float dt) {

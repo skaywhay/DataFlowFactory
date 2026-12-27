@@ -5,6 +5,7 @@
 #include <raylib.h>
 #include "chat.hpp"
 #include "font_ui.hpp"
+#include "freeplay.hpp"
 #include "levels.hpp"
 #include "progress.hpp"
 #include "settings.hpp"
@@ -46,6 +47,8 @@ public:
 
     int currentLevelIdx = 0;
     int selectedLevelIdx = 0;
+    bool isFreeplay = false;
+    FreeplayState freeplay;
     bool debriefSuccess = true;
     float winDelayTimer = -1.0f;
     float winTime = 0.0f;
@@ -94,6 +97,7 @@ public:
 
     void openBriefing(int levelIdx);
     void startShift(int levelIdx);
+    void startFreeplay();
     void enterDebrief(bool success);
 
     void update(float frameDt);
@@ -116,6 +120,8 @@ private:
         None,
         OpenBriefing,
         StartShift,
+        StartFreeplay,
+        PickContract,
         GoScreen,
         SetPaused,
         OpenSettings,
@@ -166,6 +172,7 @@ private:
     void drawDebrief();
     void drawPauseModal();
     void drawSettingsModal();
+    void drawContractModal();
     void drawEnding();
 };
 

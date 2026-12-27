@@ -5,6 +5,7 @@
 #include <string>
 #include <raylib.h>
 
+#include "freeplay.hpp"
 #include "game.hpp"
 #include "levels.hpp"
 #include "progress.hpp"
@@ -202,6 +203,7 @@ int runHeadlessSelfTest() {
         p1.reset();
         p1.recordWin(1, 42.5f);
         p1.recordWin(2, 95.2f);
+        p1.recordFreeplay(4);
         if (!p1.save(tmpPath)) {
             std::cerr << "[SelfTest] FAIL: progress save failed\n";
             return 1;
@@ -213,7 +215,8 @@ int runHeadlessSelfTest() {
             return 1;
         }
         std::remove(tmpPath.c_str());
-        if (p2.unlocked != 3 || !p2.completed[0] || !p2.completed[1] || p2.completed[2]) {
+        if (p2.unlocked != 3 || !p2.completed[0] || !p2.completed[1] || p2.completed[2] ||
+            p2.bestFreeplayContracts != 4) {
             std::cerr << "[SelfTest] FAIL: progress roundtrip mismatch\n";
             return 1;
         }
@@ -254,6 +257,49 @@ int runHeadlessSelfTest() {
             s2.textScale != TextScale::Large ||
             s2.volume < 0.44f || s2.volume > 0.46f) {
             std::cerr << "[SelfTest] FAIL: settings roundtrip mismatch\n";
+            return 1;
+        }
+    }
+
+    // Проверка свободного режима: SLA-контракты, апгрейды и живые инциденты
+    {
+        World w;
+        FreeplayState fp;
+        fp.init(w, 0x12345u);
+        if (w.width != 34 || w.height != 22 || !fp.pickingContract) {
+            std::cerr << "[SelfTest] FAIL: freeplay init state invalid\n";
+            return 1;
+        }
+        fp.pickContract(w, 0);
+        if (fp.pickingContract || fp.activeContract.target1 <= 0) {
+            std::cerr << "[SelfTest] FAIL: freeplay contract pick failed\n";
+            return 1;
+        }
+        // Доводим первый контракт до выполнения
+        int moneyBefore = w.money;
+        w.delivered[static_cast<size_t>(fp.activeContract.packet1)] += fp.activeContract.target1;
+        auto res = fp.update(w, 0.5f);
+        if (!res.contractCompleted || fp.contractsDone != 1 || !fp.pickingContract ||
+            w.money <= moneyBefore) {
+            std::cerr << "[SelfTest] FAIL: freeplay contract completion failed\n";
+            return 1;
+        }
+        // Проверяем срабатывание и завершение инцидента
+        fp.pickContract(w, 0);
+        fp.nextIncidentCooldown = 0.1f;
+        auto rWarn = fp.update(w, 0.2f);
+        if (!fp.incidentWarning || fp.incidentKind == IncidentKind::None || !rWarn.hasChat) {
+            std::cerr << "[SelfTest] FAIL: freeplay incident warning failed\n";
+            return 1;
+        }
+        fp.update(w, 12.5f);
+        if (fp.incidentWarning || fp.incidentKind == IncidentKind::None) {
+            std::cerr << "[SelfTest] FAIL: freeplay incident activation failed\n";
+            return 1;
+        }
+        fp.update(w, 35.0f);
+        if (fp.incidentKind != IncidentKind::None) {
+            std::cerr << "[SelfTest] FAIL: freeplay incident cleanup failed\n";
             return 1;
         }
     }

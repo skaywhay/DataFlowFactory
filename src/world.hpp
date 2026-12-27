@@ -87,6 +87,15 @@ struct SimEvents {
     bool anyOutputStalled = false;
 };
 
+struct WorldModifiers {
+    float ingressRateMult = 1.0f;
+    float machineSpeedMult = 1.0f;
+    float firewallSpeedMult = 1.0f;
+    float powerGenMult = 1.0f;
+    int coolerRadius = 2;
+    float ambientTemp = 24.0f;
+};
+
 class World {
 public:
     int width = 28;
@@ -112,6 +121,7 @@ public:
 
     std::vector<FloatingText> popups;
     SimEvents events{};
+    WorldModifiers modifiers{};
 
     World();
     void resetEmpty(int w, int h);

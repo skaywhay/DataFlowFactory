@@ -398,6 +398,7 @@ void Game::openBriefing(int levelIdx) {
 }
 
 void Game::startShift(int levelIdx) {
+    isFreeplay = false;
     currentLevelIdx = std::clamp(levelIdx, 0, static_cast<int>(allLevels().size()) - 1);
     selectedLevelIdx = currentLevelIdx;
     const LevelDef& lvl = currentLevel();
@@ -438,9 +439,56 @@ void Game::startShift(int levelIdx) {
     screen = Screen::Playing;
 }
 
+void Game::startFreeplay() {
+    isFreeplay = true;
+    uint32_t seed = static_cast<uint32_t>(GetTime() * 1000.0) ^ 0x51A247u;
+    freeplay.init(world, seed);
+    fitCameraToWorld();
+
+    paused = false;
+    simPaused = false;
+    simSpeed = 1;
+    simAccumulator = 0.0f;
+    winDelayTimer = -1.0f;
+    winTime = 0.0f;
+    isDraggingBuild = false;
+    isDraggingRemove = false;
+    lastDragX = -1;
+    lastDragY = -1;
+
+    auto hotbar = getHotbarBuildings();
+    selectedBuilding = hotbar.empty() ? BuildingType::None : hotbar[0];
+    selectedDir = Dir::East;
+
+    tutorialIdx = 0;
+    firedEvents.clear();
+    hintedOverheat = false;
+    hintedPower = false;
+    hintedPenalty = false;
+    hintedStalled = false;
+
+    liveChat.show(Speaker::Palych,
+                  "Свободное дежурство 24/7. Бери SLA-контракт, копи модификаторы и держи зал в инцидентах.",
+                  9.0f);
+
+    toastText.clear();
+    toastTimer = 0.0f;
+    screen = Screen::Playing;
+}
+
 void Game::enterDebrief(bool success) {
     debriefSuccess = success;
     paused = false;
+    if (isFreeplay) {
+        progress.recordFreeplay(freeplay.contractsDone);
+        if (persistProgress) {
+            progress.save();
+        }
+        transcript.setLines({});
+        sounds.playAlert();
+        screen = Screen::Debrief;
+        return;
+    }
     if (success) {
         float finalTime = (winTime > 0.0f) ? winTime : world.simTime;
         progress.recordWin(currentLevel().number, finalTime);
@@ -477,6 +525,15 @@ void Game::applyPendingUiAction() {
             break;
         case UiAction::StartShift:
             startShift(pendingActionInt);
+            break;
+        case UiAction::StartFreeplay:
+            startFreeplay();
+            break;
+        case UiAction::PickContract:
+            if (isFreeplay && freeplay.pickingContract) {
+                freeplay.pickContract(world, pendingActionInt);
+                sounds.playPlace();
+            }
             break;
         case UiAction::GoScreen:
             paused = false;
@@ -540,6 +597,7 @@ bool Game::isMouseOverHud(Vector2 mouse) const {
     float sh = static_cast<float>(GetScreenHeight());
 
     if (paused) return true;
+    if (isFreeplay && freeplay.pickingContract) return true;
     if (mouse.y <= TOP_BAR_H) return true;
     if (mouse.y >= sh - HOTBAR_H) return true;
 
@@ -606,12 +664,13 @@ void Game::handlePlayingHotkeys() {
         return;
     }
     if (paused) return;
+    if (isFreeplay && freeplay.pickingContract) return;
 
-    const LevelDef& lvl = currentLevel();
-    bool awaitingNext = (tutorialIdx < lvl.tutorial.size() &&
-                         lvl.tutorial[tutorialIdx].cond == StepCond::Next);
+    bool awaitingNext = (!isFreeplay && tutorialIdx < currentLevel().tutorial.size() &&
+                         currentLevel().tutorial[tutorialIdx].cond == StepCond::Next);
 
     if (awaitingNext && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE))) {
+        const LevelDef& lvl = currentLevel();
         if (!liveChat.isComplete()) {
             liveChat.finishTyping();
         } else {
@@ -770,44 +829,48 @@ void Game::handlePlayingBuild(bool uiCaptures) {
 }
 
 void Game::updateTutorialAndEvents() {
-    const LevelDef& lvl = currentLevel();
+    bool tutorialBusy = false;
+    if (!isFreeplay) {
+        const LevelDef& lvl = currentLevel();
 
-    if (tutorialIdx < lvl.tutorial.size()) {
-        const TutorialStep& step = lvl.tutorial[tutorialIdx];
-        if (isTutorialStepSatisfied(world, step)) {
-            ++tutorialIdx;
-            if (tutorialIdx < lvl.tutorial.size()) {
-                float autoHide = (lvl.tutorial[tutorialIdx].cond == StepCond::Final) ? 10.0f : -1.0f;
-                liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, autoHide);
-            } else {
-                liveChat.clear();
+        if (tutorialIdx < lvl.tutorial.size()) {
+            const TutorialStep& step = lvl.tutorial[tutorialIdx];
+            if (isTutorialStepSatisfied(world, step)) {
+                ++tutorialIdx;
+                if (tutorialIdx < lvl.tutorial.size()) {
+                    float autoHide = (lvl.tutorial[tutorialIdx].cond == StepCond::Final) ? 10.0f : -1.0f;
+                    liveChat.show(Speaker::Palych, lvl.tutorial[tutorialIdx].text, autoHide);
+                } else {
+                    liveChat.clear();
+                }
             }
         }
-    }
 
-    for (size_t i = 0; i < lvl.events.size(); ++i) {
-        if (firedEvents[i]) continue;
-        const TimedEvent& ev = lvl.events[i];
-        if (i > 0 && ev.setDdosEvery == 4 && !firedEvents[i - 1]) continue;
+        for (size_t i = 0; i < lvl.events.size(); ++i) {
+            if (firedEvents[i]) continue;
+            const TimedEvent& ev = lvl.events[i];
+            if (i > 0 && ev.setDdosEvery == 4 && !firedEvents[i - 1]) continue;
 
-        bool timeReady = (world.simTime >= ev.atTime);
-        bool deliveryReady = (ev.atDelivered >= 0 &&
-                              world.delivered[static_cast<size_t>(ev.atPacket)] >= ev.atDelivered);
-        if (timeReady || deliveryReady) {
-            firedEvents[i] = true;
-            liveChat.show(ev.line.who, ev.line.text, 7.0f);
-            if (ev.setDdosEvery >= 0) {
-                world.ddosEvery = ev.setDdosEvery;
-            }
-            if (ev.line.who == Speaker::Roy) {
-                sounds.playAlert();
+            bool timeReady = (world.simTime >= ev.atTime);
+            bool deliveryReady = (ev.atDelivered >= 0 &&
+                                  world.delivered[static_cast<size_t>(ev.atPacket)] >= ev.atDelivered);
+            if (timeReady || deliveryReady) {
+                firedEvents[i] = true;
+                liveChat.show(ev.line.who, ev.line.text, 7.0f);
+                if (ev.setDdosEvery >= 0) {
+                    world.ddosEvery = ev.setDdosEvery;
+                }
+                if (ev.line.who == Speaker::Roy) {
+                    sounds.playAlert();
+                }
             }
         }
+
+        tutorialBusy = (tutorialIdx < lvl.tutorial.size() &&
+                        lvl.tutorial[tutorialIdx].cond != StepCond::Final);
     }
 
     // Одноразовые подсказки Палыча не перебивают активный шаг обучения
-    bool tutorialBusy = (tutorialIdx < lvl.tutorial.size() &&
-                         lvl.tutorial[tutorialIdx].cond != StepCond::Final);
     if (!tutorialBusy) {
         if (world.events.alertTriggered && !hintedPenalty && world.isBuildingAllowed(BuildingType::Firewall)) {
             hintedPenalty = true;
@@ -870,9 +933,12 @@ void Game::update(float frameDt) {
     if (paused) return;
 
     liveChat.update(frameDt);
+    if (isFreeplay && freeplay.pickingContract) return;
+
     handlePlayingCamera(frameDt, uiCaptures);
     handlePlayingBuild(uiCaptures);
 
+    float steppedDt = 0.0f;
     if (!simPaused) {
         animTimer += frameDt * static_cast<float>(simSpeed);
         while (animTimer >= 0.12f) {
@@ -887,10 +953,31 @@ void Game::update(float frameDt) {
         while (simAccumulator >= FIXED_DT && maxSteps-- > 0) {
             world.step(FIXED_DT);
             simAccumulator -= FIXED_DT;
+            steppedDt += FIXED_DT;
         }
     }
 
     updateTutorialAndEvents();
+
+    if (isFreeplay) {
+        if (steppedDt > 0.0f) {
+            FreeplayUpdateResult res = freeplay.update(world, steppedDt);
+            if (res.hasChat) {
+                liveChat.show(res.chatWho, res.chatText, 7.5f);
+            }
+            if (res.playVictory) sounds.playVictory();
+            if (res.playAlert) sounds.playAlert();
+            if (res.contractCompleted) {
+                progress.recordFreeplay(freeplay.contractsDone);
+                if (persistProgress) progress.save();
+            }
+            if (res.gameOver) {
+                enterDebrief(false);
+                return;
+            }
+        }
+        return;
+    }
 
     const LevelDef& lvl = currentLevel();
     if (winDelayTimer >= 0.0f) {
@@ -924,10 +1011,11 @@ void Game::drawGhostPreview(int hx, int hy) {
     bool showCoolerArea = (selectedBuilding == BuildingType::Cooler) ||
                           (world.at(hx, hy).type == BuildingType::Cooler);
     if (showCoolerArea) {
-        int x0 = std::max(0, hx - 2);
-        int y0 = std::max(0, hy - 2);
-        int x1 = std::min(world.width - 1, hx + 2);
-        int y1 = std::min(world.height - 1, hy + 2);
+        int rad = std::clamp(world.modifiers.coolerRadius, 1, 4);
+        int x0 = std::max(0, hx - rad);
+        int y0 = std::max(0, hy - rad);
+        int x1 = std::min(world.width - 1, hx + rad);
+        int y1 = std::min(world.height - 1, hy + rad);
         Rectangle area = {
             static_cast<float>(x0 * TILE_SIZE),
             static_cast<float>(y0 * TILE_SIZE),
@@ -1078,18 +1166,20 @@ void Game::drawWorldTiles(const World& w, bool showInteractive) {
     }
 
     if (showInteractive) {
-        const LevelDef& lvl = currentLevel();
-        if (tutorialIdx < lvl.tutorial.size()) {
-            const TutorialStep& step = lvl.tutorial[tutorialIdx];
-            if (step.area.width > 0.0f && step.area.height > 0.0f) {
-                Rectangle r = {
-                    step.area.x * TILE_SIZE,
-                    step.area.y * TILE_SIZE,
-                    step.area.width * TILE_SIZE,
-                    step.area.height * TILE_SIZE
-                };
-                DrawRectangleRec(r, ColorAlpha(theme::accent, 0.12f));
-                DrawRectangleLinesEx(r, 2.0f, theme::accent);
+        if (!isFreeplay) {
+            const LevelDef& lvl = currentLevel();
+            if (tutorialIdx < lvl.tutorial.size()) {
+                const TutorialStep& step = lvl.tutorial[tutorialIdx];
+                if (step.area.width > 0.0f && step.area.height > 0.0f) {
+                    Rectangle r = {
+                        step.area.x * TILE_SIZE,
+                        step.area.y * TILE_SIZE,
+                        step.area.width * TILE_SIZE,
+                        step.area.height * TILE_SIZE
+                    };
+                    DrawRectangleRec(r, ColorAlpha(theme::accent, 0.12f));
+                    DrawRectangleLinesEx(r, 2.0f, theme::accent);
+                }
             }
         }
 
@@ -1152,6 +1242,8 @@ void Game::render() {
                 drawSettingsModal();
             } else if (paused) {
                 drawPauseModal();
+            } else if (isFreeplay && freeplay.pickingContract) {
+                drawContractModal();
             }
             break;
         }

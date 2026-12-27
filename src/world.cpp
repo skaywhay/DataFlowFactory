@@ -41,6 +41,7 @@ void World::resetEmpty(int w, int h) {
 
     popups.clear();
     events = {};
+    modifiers = {};
 }
 
 void World::allowAllBuildings() {
@@ -365,6 +366,7 @@ void World::updatePowerAndCooling(float dt) {
         if (p < 0) powerGenKw += (-p);
         else if (p > 0) powerDemandKw += p;
     }
+    powerGenKw = static_cast<int>(std::round(static_cast<float>(powerGenKw) * modifiers.powerGenMult));
 
     if (powerDemandKw == 0) {
         powerRatio = 1.0f;
@@ -378,13 +380,14 @@ void World::updatePowerAndCooling(float dt) {
     }
 
     if (powerRatio > 0.01f) {
+        int coolR = std::clamp(modifiers.coolerRadius, 1, 4);
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
                 Tile& cooler = at(x, y);
                 if (cooler.type != BuildingType::Cooler) continue;
                 cooler.activeThisTick = true;
-                for (int dy = -2; dy <= 2; ++dy) {
-                    for (int dx = -2; dx <= 2; ++dx) {
+                for (int dy = -coolR; dy <= coolR; ++dy) {
+                    for (int dx = -coolR; dx <= coolR; ++dx) {
                         int nx = x + dx;
                         int ny = y + dy;
                         if (!inBounds(nx, ny)) continue;
@@ -399,10 +402,10 @@ void World::updatePowerAndCooling(float dt) {
         }
     }
 
-    constexpr float AMBIENT = 24.0f;
+    const float ambient = modifiers.ambientTemp;
     for (auto& t : tiles) {
         if (t.type == BuildingType::None) {
-            t.temperature = AMBIENT;
+            t.temperature = ambient;
             t.thermalEff = 1.0f;
             continue;
         }
@@ -410,10 +413,10 @@ void World::updatePowerAndCooling(float dt) {
         if (t.activeThisTick && bm.heatPerSec > 0.0f) {
             t.temperature = std::min(95.0f, t.temperature + bm.heatPerSec * dt);
         } else {
-            if (t.temperature > AMBIENT) {
-                t.temperature = std::max(AMBIENT, t.temperature - 2.6f * dt);
-            } else if (!t.cooledThisTick && t.temperature < AMBIENT) {
-                t.temperature = std::min(AMBIENT, t.temperature + 1.5f * dt);
+            if (t.temperature > ambient) {
+                t.temperature = std::max(ambient, t.temperature - 2.6f * dt);
+            } else if (!t.cooledThisTick && t.temperature < ambient) {
+                t.temperature = std::min(ambient, t.temperature + 1.5f * dt);
             }
         }
 
@@ -467,7 +470,8 @@ void World::updateMachines(float dt) {
                     if (speedMult <= 0.01f) break;
 
                     t.activeThisTick = true;
-                    float cycle = (t.ground == TileGround::ArchiveNode) ? (bm.craftTime * 1.55f) : bm.craftTime;
+                    float baseCycle = (t.ground == TileGround::ArchiveNode) ? (bm.craftTime * 1.55f) : bm.craftTime;
+                    float cycle = baseCycle / std::max(0.2f, modifiers.ingressRateMult);
                     t.craftProgress += (dt * speedMult) / cycle;
                     if (t.craftProgress >= 1.0f) {
                         t.craftProgress = 0.0f;
@@ -499,7 +503,8 @@ void World::updateMachines(float dt) {
                     }
                     if (t.processingItem != PacketType::None && speedMult > 0.01f) {
                         t.activeThisTick = true;
-                        float cycle = (t.processingItem == PacketType::Ddos) ? (bm.craftTime * 0.65f) : bm.craftTime;
+                        float baseCycle = (t.processingItem == PacketType::Ddos) ? (bm.craftTime * 0.65f) : bm.craftTime;
+                        float cycle = baseCycle / std::max(0.2f, modifiers.firewallSpeedMult * modifiers.machineSpeedMult);
                         t.craftProgress += (dt * speedMult) / cycle;
                         if (t.craftProgress >= 1.0f) {
                             t.craftProgress = 0.0f;
@@ -536,7 +541,8 @@ void World::updateMachines(float dt) {
                     }
                     if (t.processingItem != PacketType::None && speedMult > 0.01f) {
                         t.activeThisTick = true;
-                        t.craftProgress += (dt * speedMult) / bm.craftTime;
+                        float cycle = bm.craftTime / std::max(0.2f, modifiers.machineSpeedMult);
+                        t.craftProgress += (dt * speedMult) / cycle;
                         if (t.craftProgress >= 1.0f) {
                             t.craftProgress = 0.0f;
                             t.processingItem = PacketType::None;
@@ -561,7 +567,8 @@ void World::updateMachines(float dt) {
                     }
                     if (t.processingItem != PacketType::None && speedMult > 0.01f) {
                         t.activeThisTick = true;
-                        t.craftProgress += (dt * speedMult) / bm.craftTime;
+                        float cycle = bm.craftTime / std::max(0.2f, modifiers.machineSpeedMult);
+                        t.craftProgress += (dt * speedMult) / cycle;
                         if (t.craftProgress >= 1.0f) {
                             t.craftProgress = 0.0f;
                             t.processingItem = PacketType::None;
@@ -586,7 +593,8 @@ void World::updateMachines(float dt) {
                     }
                     if (t.processingItem != PacketType::None && speedMult > 0.01f) {
                         t.activeThisTick = true;
-                        t.craftProgress += (dt * speedMult) / 0.35f;
+                        float cycle = 0.35f / std::max(0.2f, modifiers.machineSpeedMult);
+                        t.craftProgress += (dt * speedMult) / cycle;
                         if (t.craftProgress >= 1.0f) {
                             t.craftProgress = 0.0f;
                             researchPoints += packetMeta(t.processingItem).rpValue;

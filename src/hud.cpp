@@ -11,8 +11,9 @@ void Game::drawTopHud() {
     float sw = static_cast<float>(GetScreenWidth());
     drawPanel({0.0f, 0.0f, sw, TOP_BAR_H}, theme::bg1);
 
-    const LevelDef& lvl = currentLevel();
-    std::string tapeLabel = "Смена " + std::to_string(lvl.number) + " · " + lvl.title;
+    std::string tapeLabel = isFreeplay
+        ? ("Свободная смена · SLA " + std::to_string(freeplay.contractsDone))
+        : ("Смена " + std::to_string(currentLevel().number) + " · " + currentLevel().title);
     drawTape(fonts.mono13, tapeLabel, 16.0f, 13.0f);
 
     float rx = sw - 16.0f;
@@ -94,36 +95,107 @@ void Game::drawTopHud() {
 
 Rectangle Game::getObjectivesRect() const {
     float sw = static_cast<float>(GetScreenWidth());
+    float cardW = std::round(280.0f * (0.4f + 0.6f * fonts.scale));
+    float rowStep = std::max(36.0f, static_cast<float>(fonts.ui13.baseSize) + 22.0f);
+    float metaStep = std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f);
+
+    if (isFreeplay) {
+        int objRows = (freeplay.activeContract.target2 > 0) ? 2 : 1;
+        bool hasIncident = (freeplay.incidentKind != IncidentKind::None);
+        float headH = metaStep + 4.0f;
+        float extraH = (hasIncident ? metaStep : 0.0f) + metaStep * 2.0f;
+        float cardH = 32.0f + headH + objRows * rowStep + extraH;
+        return {sw - cardW - 16.0f, TOP_BAR_H + 16.0f, cardW, cardH};
+    }
+
     const LevelDef& lvl = currentLevel();
     int rows = static_cast<int>(lvl.objectives.size());
     bool showPenalties = (lvl.maxPenalties >= 0);
 
-    float cardW = std::round(280.0f * (0.4f + 0.6f * fonts.scale));
-    float rowStep = std::max(36.0f, static_cast<float>(fonts.ui13.baseSize) + 22.0f);
-    float penH = showPenalties ? std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f) : 0.0f;
+    float penH = showPenalties ? metaStep : 0.0f;
     float cardH = 32.0f + rows * rowStep + penH;
     return {sw - cardW - 16.0f, TOP_BAR_H + 16.0f, cardW, cardH};
 }
 
 Rectangle Game::getLiveChatRect() const {
     float sh = static_cast<float>(GetScreenHeight());
-    const LevelDef& lvl = currentLevel();
-    bool awaitingNext = (tutorialIdx < lvl.tutorial.size() &&
-                         lvl.tutorial[tutorialIdx].cond == StepCond::Next);
+    bool awaitingNext = (!isFreeplay && tutorialIdx < currentLevel().tutorial.size() &&
+                         currentLevel().tutorial[tutorialIdx].cond == StepCond::Next);
     return liveChat.computeRect(fonts, 16.0f, sh - HOTBAR_H - 16.0f, 420.0f, awaitingNext);
 }
 
 void Game::drawObjectivesCard() {
-    const LevelDef& lvl = currentLevel();
-    bool showPenalties = (lvl.maxPenalties >= 0);
-
     Rectangle card = getObjectivesRect();
     float cardW = card.width;
     float rowStep = std::max(36.0f, static_cast<float>(fonts.ui13.baseSize) + 22.0f);
+    float metaStep = std::max(24.0f, static_cast<float>(fonts.ui13.baseSize) + 10.0f);
     float barOffset = static_cast<float>(fonts.ui13.baseSize) + 7.0f;
     drawPanel(card, theme::bg1);
 
     float y = card.y + 16.0f;
+    if (isFreeplay) {
+        const SlaContract& c = freeplay.activeContract;
+        drawText(fonts.ui13, c.clientName[0] ? c.clientName : "Выбор контракта",
+                 card.x + 16.0f, y, theme::textPrimary);
+        std::string tStr = formatTime(freeplay.contractTimeLeft);
+        float tw = measureText(fonts.mono13, tStr);
+        Color tCol = (freeplay.contractTimeLeft <= 20.0f && !freeplay.pickingContract)
+            ? theme::danger : theme::accent;
+        drawText(fonts.mono13, tStr, card.x + cardW - 16.0f - tw, y, tCol);
+        y += metaStep + 4.0f;
+
+        auto drawGoal = [&](const char* lbl, int cur, int tgt) {
+            if (tgt <= 0) return;
+            bool done = (cur >= tgt);
+            drawText(fonts.ui13, lbl, card.x + 16.0f, y, theme::textSecondary);
+            char cntBuf[32];
+            std::snprintf(cntBuf, sizeof(cntBuf), "%d / %d", std::min(cur, tgt), tgt);
+            float cw = measureText(fonts.mono13, cntBuf);
+            drawText(fonts.mono13, cntBuf, card.x + cardW - 16.0f - cw, y,
+                     done ? theme::success : theme::textPrimary);
+            float ratio = static_cast<float>(cur) / static_cast<float>(tgt);
+            drawProgressLine({card.x + 16.0f, y + barOffset, cardW - 32.0f, 2.0f},
+                             ratio, done ? theme::success : theme::accent);
+            y += rowStep;
+        };
+
+        drawGoal(c.label1, freeplay.contractProgress1(world), c.target1);
+        if (c.target2 > 0) {
+            drawGoal(c.label2, freeplay.contractProgress2(world), c.target2);
+        }
+
+        if (freeplay.incidentKind != IncidentKind::None) {
+            std::string incLbl = std::string(freeplay.incidentWarning ? "Скоро: " : "") +
+                                 FreeplayState::incidentNameRu(freeplay.incidentKind);
+            Color incCol = freeplay.incidentWarning ? theme::accent : theme::danger;
+            drawText(fonts.ui13, incLbl, card.x + 16.0f, y + 2.0f, incCol);
+            std::string itStr = formatTime(freeplay.incidentTimer);
+            float itw = measureText(fonts.mono13, itStr);
+            drawText(fonts.mono13, itStr, card.x + cardW - 16.0f - itw, y + 2.0f, incCol);
+            y += metaStep;
+        }
+
+        drawText(fonts.ui13, "Нарушения SLA", card.x + 16.0f, y + 2.0f, theme::textSecondary);
+        char sBuf[24];
+        std::snprintf(sBuf, sizeof(sBuf), "%d / %d", freeplay.slaStrikes, FreeplayState::MAX_STRIKES);
+        float swTxt = measureText(fonts.mono13, sBuf);
+        drawText(fonts.mono13, sBuf, card.x + cardW - 16.0f - swTxt, y + 2.0f,
+                 freeplay.slaStrikes > 0 ? theme::danger : theme::textMuted);
+        y += metaStep;
+
+        int cDdos = freeplay.contractDdosPenalties(world);
+        drawText(fonts.ui13, "DDoS контракта", card.x + 16.0f, y + 2.0f, theme::textSecondary);
+        char dBuf[24];
+        std::snprintf(dBuf, sizeof(dBuf), "%d / %d", cDdos, FreeplayState::MAX_CONTRACT_DDOS);
+        float dwTxt = measureText(fonts.mono13, dBuf);
+        drawText(fonts.mono13, dBuf, card.x + cardW - 16.0f - dwTxt, y + 2.0f,
+                 cDdos > 0 ? theme::danger : theme::textMuted);
+        return;
+    }
+
+    const LevelDef& lvl = currentLevel();
+    bool showPenalties = (lvl.maxPenalties >= 0);
+
     for (const auto& obj : lvl.objectives) {
         int cur = objectiveCurrent(world, obj);
         bool done = (cur >= obj.target);
@@ -283,11 +355,13 @@ void Game::drawBottomHotbar() {
     float slotY = sh - HOTBAR_H + 8.0f;
 
     BuildingType tutHighlight = BuildingType::None;
-    const LevelDef& lvl = currentLevel();
-    if (tutorialIdx < lvl.tutorial.size()) {
-        const TutorialStep& st = lvl.tutorial[tutorialIdx];
-        if (st.cond == StepCond::PlacedAny || st.cond == StepCond::PlacedAt || st.cond == StepCond::Delivered) {
-            tutHighlight = st.building;
+    if (!isFreeplay) {
+        const LevelDef& lvl = currentLevel();
+        if (tutorialIdx < lvl.tutorial.size()) {
+            const TutorialStep& st = lvl.tutorial[tutorialIdx];
+            if (st.cond == StepCond::PlacedAny || st.cond == StepCond::PlacedAt || st.cond == StepCond::Delivered) {
+                tutHighlight = st.building;
+            }
         }
     }
 
@@ -396,15 +470,15 @@ void Game::drawLiveChat() {
     if (!liveChat.active) return;
 
     float sh = static_cast<float>(GetScreenHeight());
-    const LevelDef& lvl = currentLevel();
-    bool awaitingNext = (tutorialIdx < lvl.tutorial.size() &&
-                         lvl.tutorial[tutorialIdx].cond == StepCond::Next);
-    bool isFinalStep = (tutorialIdx < lvl.tutorial.size() &&
-                        lvl.tutorial[tutorialIdx].cond == StepCond::Final);
+    bool awaitingNext = (!isFreeplay && tutorialIdx < currentLevel().tutorial.size() &&
+                         currentLevel().tutorial[tutorialIdx].cond == StepCond::Next);
+    bool isFinalStep = (!isFreeplay && tutorialIdx < currentLevel().tutorial.size() &&
+                        currentLevel().tutorial[tutorialIdx].cond == StepCond::Final);
 
     bool clicked = liveChat.draw(fonts, sprites, 16.0f, sh - HOTBAR_H - 16.0f, 420.0f, awaitingNext);
     if (clicked && !paused) {
         if (awaitingNext) {
+            const LevelDef& lvl = currentLevel();
             if (!liveChat.isComplete()) {
                 liveChat.finishTyping();
             } else {
