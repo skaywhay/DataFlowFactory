@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
 
-project(DataflowFactory VERSION 1.0.0 LANGUAGES C CXX)
+project(DataflowFactory VERSION 1.2.0 LANGUAGES C CXX)
 
 set(DATAFLOW_BUILD_VERSION "" CACHE STRING "Override embedded app version")
 if (DATAFLOW_BUILD_VERSION STREQUAL "")
