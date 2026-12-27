@@ -142,7 +142,84 @@ void Game::drawMainMenu() {
     drawText(fonts.mono13, verText, x, verY, theme::textMuted);
 
     UpdateStatus upd = updater.snapshot();
-    if (upd.state == UpdateState::UpdateAvailable && !upd.latestVersion.empty()) {
+    if (upd.state == UpdateState::Downloading || upd.state == UpdateState::Installing) {
+        bool isInstall = (upd.state == UpdateState::Installing);
+        float prog = std::clamp(isInstall ? upd.installProgress : upd.downloadProgress, 0.0f, 1.0f);
+        uint64_t doneBytes = isInstall ? upd.installBytes : upd.downloadBytes;
+        uint64_t totalBytes = isInstall ? upd.installTotal : upd.downloadTotal;
+        double speedBps = isInstall ? upd.installSpeedBps : upd.downloadSpeedBps;
+        Color barCol = isInstall ? theme::success : theme::accent;
+
+        float cardW = 380.0f;
+        float cardH = 82.0f;
+        Rectangle card = {x, verY - cardH - 12.0f, cardW, cardH};
+        drawPanel(card, theme::bg1);
+
+        float cx = card.x + 14.0f;
+        float cw = card.width - 28.0f;
+        std::string title = (isInstall ? "Установка " : "Скачивание ") + upd.latestVersion;
+        drawText(fonts.ui13, title, cx, card.y + 10.0f, barCol);
+
+        char pctBuf[16];
+        std::snprintf(pctBuf, sizeof(pctBuf), "%d%%", static_cast<int>(std::round(prog * 100.0f)));
+        float pw = measureText(fonts.mono13, pctBuf);
+        drawText(fonts.mono13, pctBuf, cx + cw - pw, card.y + 11.0f, theme::textPrimary);
+
+        Rectangle bar = {cx, card.y + 35.0f, cw, 7.0f};
+        DrawRectangleRec(bar, theme::bg2);
+        DrawRectangleLinesEx(bar, 1.0f, theme::hairline);
+        if (prog > 0.0f) {
+            DrawRectangleRec({bar.x + 1.0f, bar.y + 1.0f, (bar.width - 2.0f) * prog, bar.height - 2.0f}, barCol);
+        }
+
+        std::string bytesStr = formatBytes(doneBytes);
+        if (totalBytes > 0) bytesStr += " / " + formatBytes(totalBytes);
+        drawText(fonts.mono13, bytesStr, cx, card.y + 52.0f, theme::textSecondary);
+
+        std::string speedStr = formatSpeed(speedBps);
+        float spw = measureText(fonts.mono13, speedStr);
+        drawText(fonts.mono13, speedStr, cx + cw - spw, card.y + 52.0f, theme::textPrimary);
+    } else if (upd.state == UpdateState::ReadyToRestart) {
+        float cardW = 380.0f;
+        float cardH = 104.0f;
+        Rectangle card = {x, verY - cardH - 12.0f, cardW, cardH};
+        drawPanel(card, theme::bg1);
+
+        float cx = card.x + 14.0f;
+        drawText(fonts.ui13, "Обновление " + upd.latestVersion + " установлено", cx, card.y + 11.0f, theme::success);
+
+        std::string subText = "Готово к перезапуску";
+        if (!updateRestartDeferred && !showSettings && updateRestartTimer >= 0.0f) {
+            int sec = std::max(1, static_cast<int>(std::ceil(updateRestartTimer)));
+            subText = "Автоперезапуск через " + std::to_string(sec) + " с...";
+        }
+        drawText(fonts.mono13, subText, cx, card.y + 34.0f, theme::textSecondary);
+
+        float btnY = card.y + card.height - 12.0f - 30.0f;
+        if (drawButton(fonts.ui13, {cx, btnY, 152.0f, 30.0f}, "Перезапустить", ButtonKind::Primary, interactive)) {
+            restartIntoUpdate();
+        }
+        if (!updateRestartDeferred) {
+            if (drawButton(fonts.ui13, {cx + 162.0f, btnY, 92.0f, 30.0f}, "Позже", ButtonKind::Ghost, interactive)) {
+                updateRestartDeferred = true;
+                updateRestartTimer = -1.0f;
+            }
+        }
+    } else if (upd.state == UpdateState::Error && !upd.errorText.empty()) {
+        float cardW = 380.0f;
+        float cardH = 78.0f;
+        Rectangle card = {x, verY - cardH - 12.0f, cardW, cardH};
+        drawPanel(card, theme::bg1);
+
+        float cx = card.x + 14.0f;
+        float cw = card.width - 28.0f;
+        drawText(fonts.ui13, "Ошибка автообновления", cx, card.y + 10.0f, theme::danger);
+        drawText(fonts.ui13, upd.errorText, cx, card.y + 34.0f, theme::textSecondary);
+        if (drawButton(fonts.ui13, {cx + cw - 108.0f, card.y + 24.0f, 108.0f, 30.0f}, "Повторить", ButtonKind::Secondary, interactive)) {
+            updateRestartDeferred = false;
+            updater.startCheck(appVersion(), true);
+        }
+    } else if (upd.state == UpdateState::UpdateAvailable && !upd.latestVersion.empty()) {
         std::string updText = "Доступна " + upd.latestVersion + " · Скачать →";
         float uw = measureText(fonts.ui13, updText);
         float uh = static_cast<float>(fonts.ui13.baseSize);
@@ -567,7 +644,7 @@ void Game::drawSettingsModal() {
     DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), ColorAlpha(theme::bg0, 0.72f));
 
     constexpr float MW = 480.0f;
-    constexpr float MH = 604.0f;
+    constexpr float MH = 656.0f;
     Rectangle m = {std::round((sw - MW) * 0.5f), std::round((sh - MH) * 0.5f), MW, MH};
     drawPanel(m, theme::bg1);
 
@@ -737,33 +814,92 @@ void Game::drawSettingsModal() {
     y += 148.0f;
 
     UpdateStatus upd = updater.snapshot();
+    Rectangle updBox = {x, y, w, 92.0f};
+    drawPanel(updBox, theme::bg2);
+    float ux = updBox.x + 14.0f;
+    float uw = updBox.width - 28.0f;
+    float uy = updBox.y + 12.0f;
+
     std::string updLabel = std::string("Версия v") + appVersion();
     Color updCol = theme::textSecondary;
     if (upd.state == UpdateState::Checking) {
         updLabel = "Проверка обновлений...";
         updCol = theme::textMuted;
+    } else if (upd.state == UpdateState::Downloading) {
+        updLabel = "Скачивание " + upd.latestVersion;
+        updCol = theme::accent;
+    } else if (upd.state == UpdateState::Installing) {
+        updLabel = "Установка " + upd.latestVersion;
+        updCol = theme::success;
+    } else if (upd.state == UpdateState::ReadyToRestart) {
+        updLabel = "Установлена " + upd.latestVersion;
+        updCol = theme::success;
     } else if (upd.state == UpdateState::UpdateAvailable && !upd.latestVersion.empty()) {
         updLabel = "Доступна " + upd.latestVersion;
         updCol = theme::accent;
     } else if (upd.state == UpdateState::UpToDate && upd.manual) {
         updLabel = std::string("Актуальная · v") + appVersion();
         updCol = theme::success;
-    } else if (upd.state == UpdateState::Error && upd.manual) {
-        updLabel = "Нет связи с GitHub";
+    } else if (upd.state == UpdateState::Error && (upd.manual || !upd.errorText.empty())) {
+        updLabel = upd.errorText.empty() ? "Нет связи с GitHub" : upd.errorText;
         updCol = theme::danger;
     }
 
-    drawText(fonts.ui13, updLabel, x, y + (32.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f, updCol);
-    Rectangle updBtn = {x + w - 136.0f, y, 136.0f, 32.0f};
-    if (upd.state == UpdateState::UpdateAvailable) {
+    drawText(fonts.ui13, updLabel, ux, uy + (30.0f - static_cast<float>(fonts.ui13.baseSize)) * 0.5f, updCol);
+    Rectangle updBtn = {ux + uw - 136.0f, uy, 136.0f, 30.0f};
+    if (upd.state == UpdateState::ReadyToRestart) {
+        if (drawButton(fonts.ui13, updBtn, "Перезапустить", ButtonKind::Primary)) {
+            restartIntoUpdate();
+        }
+    } else if (upd.state == UpdateState::UpdateAvailable) {
         if (drawButton(fonts.ui13, updBtn, "Скачать", ButtonKind::Secondary)) {
             OpenURL(upd.releaseUrl.c_str());
         }
-    } else {
-        bool canCheck = (upd.state != UpdateState::Checking);
-        if (drawButton(fonts.ui13, updBtn, "Проверить", ButtonKind::Secondary, canCheck)) {
+    } else if (upd.state == UpdateState::Error && (upd.manual || !upd.errorText.empty())) {
+        if (drawButton(fonts.ui13, updBtn, "Повторить", ButtonKind::Secondary)) {
+            updateRestartDeferred = false;
             updater.startCheck(appVersion(), true);
         }
+    } else {
+        bool canCheck = !updater.isBusy();
+        if (drawButton(fonts.ui13, updBtn, "Проверить", ButtonKind::Secondary, canCheck)) {
+            updateRestartDeferred = false;
+            updater.startCheck(appVersion(), true);
+        }
+    }
+
+    float progY = updBox.y + 50.0f;
+    if (upd.state == UpdateState::Downloading || upd.state == UpdateState::Installing) {
+        bool isInstall = (upd.state == UpdateState::Installing);
+        float prog = std::clamp(isInstall ? upd.installProgress : upd.downloadProgress, 0.0f, 1.0f);
+        uint64_t doneBytes = isInstall ? upd.installBytes : upd.downloadBytes;
+        uint64_t totalBytes = isInstall ? upd.installTotal : upd.downloadTotal;
+        double speedBps = isInstall ? upd.installSpeedBps : upd.downloadSpeedBps;
+        Color barCol = isInstall ? theme::success : theme::accent;
+
+        Rectangle bar = {ux, progY, uw, 7.0f};
+        DrawRectangleRec(bar, theme::bg3);
+        if (prog > 0.0f) {
+            DrawRectangleRec({bar.x, bar.y, bar.width * prog, bar.height}, barCol);
+        }
+
+        char pctBuf[16];
+        std::snprintf(pctBuf, sizeof(pctBuf), "%d%%", static_cast<int>(std::round(prog * 100.0f)));
+        std::string leftStats = formatBytes(doneBytes);
+        if (totalBytes > 0) leftStats += " / " + formatBytes(totalBytes);
+        leftStats += " (" + std::string(pctBuf) + ")";
+        drawText(fonts.mono13, leftStats, ux, progY + 13.0f, theme::textSecondary);
+
+        std::string rightStats = "Скорость: " + formatSpeed(speedBps);
+        float rsw = measureText(fonts.mono13, rightStats);
+        drawText(fonts.mono13, rightStats, ux + uw - rsw, progY + 13.0f, theme::textPrimary);
+    } else if (upd.state == UpdateState::ReadyToRestart) {
+        std::string summary = "Скачка " + formatSpeed(upd.downloadSpeedBps) +
+                              "  ·  Установка " + formatSpeed(upd.installSpeedBps);
+        drawText(fonts.mono13, summary, ux, progY + 10.0f, theme::textSecondary);
+    } else {
+        std::string hint = "Автоскачивание и установка с GitHub Releases · v" + std::string(appVersion());
+        drawText(fonts.ui13, hint, ux, progY + 10.0f, theme::textMuted);
     }
 
     float footY = m.y + m.height - 24.0f - 36.0f;

@@ -304,7 +304,7 @@ int runHeadlessSelfTest() {
         }
     }
 
-    // Проверка сравнения версий для автообновления
+    // Проверка сравнения версий и парсинга ассета для автообновления
     if (!isNewerVersion("v1.1.0", "1.0.0") ||
         !isNewerVersion("1.0.1", "1.0.0") ||
         !isNewerVersion("v2.0.0", "1.9.9") ||
@@ -312,6 +312,30 @@ int runHeadlessSelfTest() {
         isNewerVersion("v0.9.9", "1.0.0")) {
         std::cerr << "[SelfTest] FAIL: semver comparison mismatch\n";
         return 1;
+    }
+
+    {
+        const std::string sampleRelease =
+            R"({"tag_name":"v1.2.1","assets":[)"
+            R"({"name":"DataFlowFactory-Setup-v1.2.1.exe","uploader":{"id":1},"size":2545391,"browser_download_url":"https://github.com/skaywhay/DataFlowFactory/releases/download/v1.2.1/DataFlowFactory-Setup-v1.2.1.exe"},)"
+            R"({"name":"DataFlowFactory-v1.2.1-win64-portable.zip","uploader":{"id":1},"size":623316,"browser_download_url":"https://github.com/skaywhay/DataFlowFactory/releases/download/v1.2.1/DataFlowFactory-v1.2.1-win64-portable.zip"}]})";
+        std::string zipUrl;
+        uint64_t zipSize = 0;
+        if (!findPortableZipAsset(sampleRelease, zipUrl, zipSize) ||
+            zipSize != 623316ULL ||
+            zipUrl.find("DataFlowFactory-v1.2.1-win64-portable.zip") == std::string::npos) {
+            std::cerr << "[SelfTest] FAIL: findPortableZipAsset mismatch\n";
+            return 1;
+        }
+        if (formatBytes(512).find("512") == std::string::npos ||
+            formatBytes(2048).find("КБ") == std::string::npos ||
+            formatBytes(2ULL * 1024 * 1024).find("МБ") == std::string::npos ||
+            formatSpeed(500.0).find("Б/с") == std::string::npos ||
+            formatSpeed(4096.0).find("КБ/с") == std::string::npos ||
+            formatSpeed(2.0 * 1024.0 * 1024.0).find("МБ/с") == std::string::npos) {
+            std::cerr << "[SelfTest] FAIL: formatBytes/formatSpeed mismatch\n";
+            return 1;
+        }
     }
 
     std::cout << "SELF_TEST_PASSED\n";
@@ -339,6 +363,10 @@ int main(int argc, char** argv) {
             shotPath = argv[i + 2];
             i += 2;
         }
+    }
+
+    if (!smokeGui && shotMode.empty()) {
+        df::cleanupOldUpdateBinary();
     }
 
     SetTraceLogLevel(LOG_WARNING);

@@ -88,6 +88,10 @@ public:
     std::string toastText;
     float toastTimer = 0.0f;
 
+    bool updateRestartDeferred = false;
+    bool updateReadyNotified = false;
+    float updateRestartTimer = -1.0f;
+
     float animTimer = 0.0f;
     int animFrame = 0;
     float simAccumulator = 0.0f;
@@ -106,6 +110,7 @@ public:
     const LevelDef& currentLevel() const { return allLevels()[static_cast<size_t>(currentLevelIdx)]; }
     std::vector<BuildingType> getHotbarBuildings() const;
     void showToast(const std::string& msg);
+    void restartIntoUpdate();
     static std::string formatTime(float seconds);
     static const char* appVersion();
 

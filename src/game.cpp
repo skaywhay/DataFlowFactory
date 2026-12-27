@@ -84,9 +84,23 @@ void Game::init(bool loadSavedProgress) {
 }
 
 void Game::shutdown() {
+    updater.requestCancel();
     sounds.unload();
     sprites.unload();
     fonts.unload();
+}
+
+void Game::restartIntoUpdate() {
+    if (persistProgress) {
+        settings.save();
+    }
+    if (launchUpdatedExecutable()) {
+        shouldQuit = true;
+    } else {
+        updateRestartDeferred = true;
+        updateRestartTimer = -1.0f;
+        showToast("Не удалось перезапустить игру — откройте её вручную");
+    }
 }
 
 const char* Game::menuSceneTitle(int sceneIdx) {
@@ -902,6 +916,25 @@ void Game::update(float frameDt) {
     frameDt = std::min(frameDt, 0.1f);
     if (toastTimer > 0.0f) {
         toastTimer = std::max(0.0f, toastTimer - frameDt);
+    }
+
+    UpdateStatus upd = updater.snapshot();
+    if (upd.state == UpdateState::ReadyToRestart) {
+        if (screen == Screen::MainMenu && !showSettings && !updateRestartDeferred) {
+            if (updateRestartTimer < 0.0f) {
+                updateRestartTimer = 3.0f;
+            }
+            updateRestartTimer -= frameDt;
+            if (updateRestartTimer <= 0.0f) {
+                restartIntoUpdate();
+                return;
+            }
+        } else if (screen != Screen::MainMenu && !updateReadyNotified) {
+            updateReadyNotified = true;
+            showToast("Обновление " + upd.latestVersion + " установлено — перезапустите из меню");
+        }
+    } else {
+        updateRestartTimer = -1.0f;
     }
 
     switch (screen) {
