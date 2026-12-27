@@ -55,6 +55,7 @@ target_compile_definitions(DataflowFactory PRIVATE DATAFLOW_VERSION="${DATAFLOW_
 target_link_libraries(DataflowFactory PRIVATE raylib)
 
 if (WIN32)
+    target_sources(DataflowFactory PRIVATE assets/app.rc)
     target_link_libraries(DataflowFactory PRIVATE winhttp)
 endif()
 
